@@ -33,6 +33,10 @@
 #include "IO/MidiToMemoryStream.h"
 #include "IO/IOUtils.h"
 #include "Dialogs/WaitWindow.h"
+#include "Midi/MeasureData.h"
+#include "Midi/Track.h"
+#include "UnitTest.h"
+#include "UnitTestUtils.h"
 
 #include <iostream>
 #include <pthread.h>
@@ -306,10 +310,9 @@ public:
         SequencerThread* seqthread = new SequencerThread(false /* selection only */);
         seqthread->go(startTick);
 
+        // don't touch the current tick here : it is relative to the start tick, was reset to 0 above,
+        // and is now being updated by the sequencer thread
         m_start_tick = *startTick;
-        
-        currentTick = m_start_tick;
-        g_current_accurate_tick = m_start_tick;
         
         return true;
     }
@@ -330,10 +333,9 @@ public:
         SequencerThread* seqthread = new SequencerThread(true /* selection only */);
         seqthread->go(startTick);
 
+        // don't touch the current tick here : it is relative to the start tick, was reset to 0 above,
+        // and is now being updated by the sequencer thread
         m_start_tick = *startTick;
-        
-        currentTick = m_start_tick;
-        g_current_accurate_tick = m_start_tick;
         
         return true;
 
@@ -668,6 +670,107 @@ public:
 AlsaMidiManagerFactory g_alsa_midi_manager_factory;
 
 
+}
+
+// ----------------------------------------------------------------------------------------------------------
+// ----------------------------------------------------------------------------------------------------------
+
+namespace TestAlsaPlayer
+{
+    using namespace AriaMaestosa;
+
+    /**
+      * Start playing at measure 55 of a 65 measures song, then return what the player reports as
+      * progression right after playback started.
+      * Uses an ALSA client that is not connected to anything, so nothing is audible.
+      * @return false if the ALSA sequencer is not available on this machine
+      */
+    bool playFromMeasure55(const bool selectionOnly, int* startTick, int* expectedStartTick,
+                           int* progression, int* accurateTick)
+    {
+        snd_seq_t* handle = NULL;
+        if (snd_seq_open(&handle, "default", SND_SEQ_OPEN_OUTPUT, 0) < 0) return false;
+
+        Sequence* seq = new Sequence(NULL, NULL, NULL, NULL, false);
+        TestSequenceProvider provider(seq);
+        AriaMaestosa::setCurrentSequenceProvider(&provider);
+
+        MeasureData* md = seq->getMeasureData();
+        {
+            ScopedMeasureTransaction tr(md->startTransaction());
+            tr->setMeasureAmount(65);
+        }
+        md->setFirstMeasure(54);
+        *expectedStartTick = md->firstTickInMeasure(54);
+
+        Track* t = new Track(seq);
+        {
+            OwnerPtr<Sequence::Import> import(seq->startImport());
+            t->addNote_import(60, *expectedStartTick, md->firstTickInMeasure(60), 100, -1);
+        }
+        t->selectNote(0, true, true);
+        seq->addTrack(t);
+
+        PlatformMidiManager::get(); // make sure it's created from the main thread
+
+        MidiContext* previousContext = context;
+        const bool previousSoundAvailable = sound_available;
+
+        MidiContext testContext;
+        testContext.destlist = g_array_new(0, 0, sizeof(snd_seq_addr_t)); // freed by ~MidiContext
+        testContext.sequencer = handle;
+        testContext.address.client = snd_seq_client_id(handle);
+        testContext.address.port = snd_seq_create_simple_port(handle, "Aria unit test", SND_SEQ_PORT_CAP_READ,
+                                                              SND_SEQ_PORT_TYPE_APPLICATION);
+        testContext.setPlaying(false);
+        context = &testContext;
+        sound_available = true;
+        AlsaPlayerStuff::alsa_output_module_setContext(context);
+
+        AlsaMidiManager player;
+        *startTick = -1;
+        if (selectionOnly) player.playSelected(seq, startTick);
+        else               player.playSequence(seq, startTick);
+
+        *progression  = player.trackPlaybackProgression();
+        *accurateTick = player.getAccurateTick();
+
+        player.stop();
+        while (player.isPlaying()) wxMilliSleep(5);
+        wxMilliSleep(100); // the thread still resets controllers after clearing the 'playing' flag
+
+        sound_available = previousSoundAvailable;
+        context = previousContext;
+        snd_seq_close(handle);
+        delete seq;
+        return true;
+    }
+
+    void checkProgressionIsRelative(const bool selectionOnly)
+    {
+        int startTick, expectedStartTick, progression, accurateTick;
+        if (not playFromMeasure55(selectionOnly, &startTick, &expectedStartTick, &progression, &accurateTick))
+        {
+            std::cout << "(ALSA sequencer not available, skipped) ";
+            return;
+        }
+
+        require_e(startTick, ==, expectedStartTick, "playback starts at the selected measure");
+
+        // The GUI and the recording code add the start tick to these, so they must not include it already
+        require_e(progression,  <, expectedStartTick, "progression is relative to the start tick");
+        require_e(accurateTick, <, expectedStartTick, "accurate tick is relative to the start tick");
+    }
+
+    UNIT_TEST( TestPlaySequenceProgression )
+    {
+        checkProgressionIsRelative(false);
+    }
+
+    UNIT_TEST( TestPlaySelectedProgression )
+    {
+        checkProgressionIsRelative(true);
+    }
 }
 
 #endif

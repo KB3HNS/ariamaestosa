@@ -562,10 +562,9 @@ namespace AriaMaestosa
         SequencerThread* seqthread = new SequencerThread(selectionOnly, sequence);
         seqthread->go(startTick);
         
+        // don't touch the current tick here : it is relative to the start tick, was reset to 0 above,
+        // and is now being updated by the sequencer thread
         m_start_tick = *startTick;
-        
-        current_tick = m_start_tick;
-        g_current_accurate_tick = m_start_tick;
         
         return true;
     }
