@@ -39,6 +39,8 @@
 #include "Pickers/ControllerChoice.h"
 #include "Pickers/InstrumentPicker.h"
 #include "Renderers/RenderAPI.h"
+#include "PreferencesData.h"
+#include "UnitTest.h"
 
 #include <string>
 #include <cmath>
@@ -54,6 +56,16 @@
 #include <wx/msgdlg.h> 
 
 using namespace AriaMaestosa;
+
+/**
+  * Round to the nearest integer, halves going away from zero.
+  * Tempos are stored converted, so e.g. 92.5 may come back as 92.49999; drop that noise first so that
+  * halves are still seen as halves.
+  */
+static int roundForDisplay(double value)
+{
+    return (int)round( round(value*1000.0)/1000.0 );
+}
 
 class ControlChangeInput : public wxMiniFrame
 {
@@ -262,8 +274,11 @@ public:
 // ----------------------------------------------------------------------------------------------------------
 
 ControllerEditor::ControllerEditor(GraphicalTrack* track) : Editor(track),
+    m_hover_text( new Model<wxString>(wxT("")), true ),
     m_instrument_name( new Model<wxString>(wxT("")), true )
 {
+    m_mouse_is_hovering = false;
+    m_hover_text.setFont( getControllerFont() );
     m_mouse_is_in_editor = false;
 
     m_selection_begin = -1;
@@ -446,7 +461,7 @@ void ControllerEditor::renderEvents()
                     AriaRender::line(previous_location - x_scroll,
                                      area_from_y + previous_value*y_zoom,
                                      xloc - x_scroll,
-                                     area_from_y + value*y_zoom);
+                                     area_from_y + previous_value*y_zoom);
                 }
                 
                 // mark the events that are part of the selection
@@ -483,6 +498,161 @@ void ControllerEditor::renderEvents()
                              area_from_y + previous_value*y_zoom);
         }
     }
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+bool ControllerEditor::getLineValueAt(const std::vector<LinePoint>& points, float mouse_x, float mouse_y,
+                                      float max_distance, wxFloat64* out_value)
+{
+    float best_distance = max_distance;
+    bool found = false;
+    
+    for (int n=0; n<(int)points.size() - 1; n++)
+    {
+        // each value is held until the next event, so the line is made of horizontal segments
+        const LinePoint& from = points[n];
+        const float to_x = points[n + 1].m_x;
+        
+        const float nearest_x = std::max(from.m_x, std::min(to_x, mouse_x));
+        const float distance = hypotf(mouse_x - nearest_x, mouse_y - from.m_y);
+        if (distance <= best_distance)
+        {
+            best_distance = distance;
+            *out_value = from.m_value;
+            found = true;
+        }
+    }
+    
+    return found;
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+wxString ControllerEditor::getValueLabel(int controller, bool on_off, wxFloat64 value)
+{
+    if (controller == PSEUDO_CONTROLLER_TEMPO)
+    {
+        return to_wxString(roundForDisplay(convertTempoBendToBPM(value))) + wxT(" ") + _("bpm");
+    }
+    
+    value = std::max(0.0, std::min(127.0, (double)value));
+    
+    if (controller == PSEUDO_CONTROLLER_PITCH_BEND)
+    {
+        // bring range [-8192, 8191] to [-2, +2]
+        const double divider = (8191.0 + 8192.0)/4.0;
+        // the range is too small for integers to be useful, so keep two decimals here
+        const double semitones = round(ControllerEvent::getPitchBendValue(value)/divider*100.0)/100.0;
+        const wxString number = (semitones == 0.0 ? wxString(wxT("0")) :
+                                                    wxString::Format(wxT("%+.2f"), semitones));
+        return number + wxT(" ") + _("semitones");
+    }
+    
+    // stored values are 127 - [midi value], so low values are "on"
+    if (on_off) return (value < 64.0 ? _("On") : _("Off"));
+    
+    // the value that is sent when playing or exporting (see Track::addMidiEvents)
+    const int midi_value = 127 - (int)round(value);
+    
+    if (controller == 10 /* pan */ or controller == 8 /* balance */)
+    {
+        // 64 is the center, which leaves 64 steps on the left but only 63 on the right
+        const int CENTER = 64;
+        
+        //I18N: as in "neither left nor right" (value of the pan and balance controllers)
+        if (midi_value == CENTER) return _("Center");
+        
+        if (midi_value < CENTER)
+        {
+            //I18N: short for "left", as in "L 30%" (value of the pan and balance controllers)
+            return wxString(_("L")) + wxT(" ") +
+                   to_wxString(roundForDisplay((CENTER - midi_value)*100.0/CENTER)) + wxT("%");
+        }
+        
+        //I18N: short for "right", as in "R 30%" (value of the pan and balance controllers)
+        return wxString(_("R")) + wxT(" ") +
+               to_wxString(roundForDisplay((midi_value - CENTER)*100.0/(127 - CENTER))) + wxT("%");
+    }
+    
+    // several values share the same percentage, so give the exact value too
+    return to_wxString(roundForDisplay(midi_value*100.0/127.0)) + wxT("% (") + to_wxString(midi_value) + wxT(")");
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+bool ControllerEditor::renderHoverValue()
+{
+    const int controller = getCurrentControllerType();
+    
+    // these are drawn as separate labels, there is no line to hover
+    if (controller == PSEUDO_CONTROLLER_LYRICS or
+        controller == PSEUDO_CONTROLLER_INSTRUMENT_CHANGE or
+        controller == 0 /* bank select */)
+    {
+        return false;
+    }
+    
+    const int mouse_x = Display::getMouseX_current().getRelativeTo(WINDOW);
+    if (mouse_x < Editor::getEditorXStart() or mouse_x > getXEnd()) return false;
+    
+    const int area_from_y = getAreaYFrom();
+    const int area_to_y   = getAreaYTo();
+    const float y_zoom    = getYZoom();
+    const int x_scroll    = m_gsequence->getXScrollInPixels();
+    
+    // ---- gather the points of the line, as drawn by 'renderEvents'
+    std::vector<LinePoint> points;
+    const int event_amount = m_track->getControllerEventAmount(false, Track::isTempoController(controller));
+    for (int n=0; n<event_amount; n++)
+    {
+        const ControllerEvent* evt = m_track->getControllerEvent(n, controller);
+        if (evt->getController() != controller) continue;
+        
+        points.push_back( LinePoint(getPositionInPixels(evt->getTick(), m_gsequence) - x_scroll,
+                                    area_from_y + evt->getValue()*y_zoom,
+                                    evt->getValue()) );
+    }
+    if (points.empty()) return false;
+    
+    // the last value is held until the end of the visible area
+    const LinePoint last = points.back();
+    if (last.m_x < getXEnd()) points.push_back( LinePoint(getXEnd(), last.m_y, last.m_value) );
+    
+    const float MAX_DISTANCE = 5.0f;
+    wxFloat64 value;
+    if (not getLineValueAt(points, mouse_x, m_mouse_y, MAX_DISTANCE, &value)) return false;
+    
+    // ---- draw the box
+    const wxString label = getValueLabel(controller, m_controller_choice->isOnOffController(controller), value);
+    if (m_hover_text.getModel()->getValue() != label) m_hover_text.getModel()->setValue(label);
+    
+    AriaRender::images();
+    m_hover_text.bind();
+    
+    const int PADDING = 4;
+    const int MOUSE_OFFSET = 12;
+    const int box_width  = m_hover_text.getWidth()  + PADDING*2;
+    const int box_height = m_hover_text.getHeight() + PADDING*2;
+    
+    // below and to the right of the mouse, unless there is no room there
+    int box_x = mouse_x + MOUSE_OFFSET;
+    if (box_x + box_width > getXEnd()) box_x = mouse_x - MOUSE_OFFSET - box_width;
+    int box_y = m_mouse_y + MOUSE_OFFSET;
+    if (box_y + box_height > area_to_y) box_y = m_mouse_y - MOUSE_OFFSET - box_height;
+    if (box_y < area_from_y) box_y = area_from_y;
+    
+    AriaRender::primitives();
+    AriaRender::lineWidth(1);
+    AriaRender::color(1.0f, 1.0f, 0.85f);
+    AriaRender::bordered_rect(box_x, box_y, box_x + box_width, box_y + box_height);
+    
+    AriaRender::images();
+    AriaRender::color(0, 0, 0);
+    m_hover_text.render(box_x + PADDING, box_y + PADDING + m_hover_text.getHeight());
+    AriaRender::primitives();
+    
+    return true;
 }
 
 // ----------------------------------------------------------------------------------------------------------
@@ -569,6 +739,10 @@ void ControllerEditor::render(RelativeXCoord mousex_current, int mousey_current,
         {
             m_mouse_y = 0;
         }
+        else if (m_mouse_is_hovering and renderHoverValue())
+        {
+            // the value of the line is shown instead of the value at the height of the mouse
+        }
         else
         {
             int the_x = Display::getMouseX_current().getRelativeTo(WINDOW) + 8;
@@ -580,7 +754,7 @@ void ControllerEditor::render(RelativeXCoord mousex_current, int mousey_current,
             
             if (m_controller_choice->getControllerID() == PSEUDO_CONTROLLER_TEMPO)
             {
-                int value = convertTempoBendToBPM(mouseYToValue(m_mouse_y));
+                int value = roundForDisplay(convertTempoBendToBPM(mouseYToValue(m_mouse_y)));
                 
                 AriaRender::images();
                 AriaRender::renderNumber((const char*)to_wxString(value).mb_str(), the_x, the_y);
@@ -685,6 +859,7 @@ void ControllerEditor::mouseDown(RelativeXCoord x, const int y)
     int window_x = x.getRelativeTo(WINDOW);
     
     m_has_been_resizing = false;
+    m_mouse_is_hovering = false;
 
     // remember the current selection, a shift-click may extend it
     m_previous_selection_begin = m_selection_begin;
@@ -906,6 +1081,7 @@ void ControllerEditor::mouseUp(RelativeXCoord mousex_current, int mousey_current
 void ControllerEditor::processMouseMove(RelativeXCoord x, int y)
 {
     m_mouse_y = y;
+    m_mouse_is_hovering = true;
     Display::render();
 }
 
@@ -913,6 +1089,8 @@ void ControllerEditor::processMouseMove(RelativeXCoord x, int y)
 
 void ControllerEditor::processMouseOutsideOfMe()
 {
+    m_mouse_is_hovering = false;
+    
     if (m_mouse_y != -1)
     {
         m_mouse_y = -1;
@@ -1235,4 +1413,136 @@ void ControllerEditor::processKeyPress(int keycode, bool commandDown, bool shift
     m_selection_end   += tick_delta;
     
     Display::render();
+}
+
+// ----------------------------------------------------------------------------------------------------------
+// ----------------------------------------------- UNIT TESTS -----------------------------------------------
+// ----------------------------------------------------------------------------------------------------------
+
+namespace TestControllerEditor
+{
+    using namespace AriaMaestosa;
+    
+    const int VOLUME = 7;
+    const int SUSTAIN = 64;
+    const int PAN = 10;
+    const int BALANCE = 8;
+    
+    UNIT_TEST( TestLineValueUnderMouse )
+    {
+        // three events, each value is held until the next one; the last point is the end of the line
+        std::vector<ControllerEditor::LinePoint> points;
+        points.push_back( ControllerEditor::LinePoint(100, 50,  40) );
+        points.push_back( ControllerEditor::LinePoint(200, 100, 80) );
+        points.push_back( ControllerEditor::LinePoint(300, 20,  16) );
+        points.push_back( ControllerEditor::LinePoint(400, 20,  16) );
+        
+        wxFloat64 value = -1;
+        require(ControllerEditor::getLineValueAt(points, 100, 50, 5, &value), "start of line is found");
+        require_e(value, ==, 40, "value at start of line");
+        
+        require(ControllerEditor::getLineValueAt(points, 199, 50, 5, &value), "line is found just before next event");
+        require_e(value, ==, 40, "value is held until the next event");
+        
+        require(ControllerEditor::getLineValueAt(points, 200, 100, 5, &value), "line is found at second event");
+        require_e(value, ==, 80, "value changes at the event");
+        
+        require(ControllerEditor::getLineValueAt(points, 350, 24, 5, &value), "mouse slightly off the line");
+        require_e(value, ==, 16, "value is the one of the line, not of the mouse");
+        
+        // nothing is drawn on the straight path between two events, nor between two levels
+        value = -1;
+        require(not ControllerEditor::getLineValueAt(points, 150, 75, 5, &value), "no slope between events");
+        require(not ControllerEditor::getLineValueAt(points, 200, 75, 5, &value), "no line between two levels");
+        require_e(value, ==, -1, "value is untouched when nothing is found");
+    }
+    
+    UNIT_TEST( TestNearestLineWins )
+    {
+        // small steps, as made by a slide : several segments are within reach of the mouse
+        std::vector<ControllerEditor::LinePoint> points;
+        points.push_back( ControllerEditor::LinePoint(100, 50, 40) );
+        points.push_back( ControllerEditor::LinePoint(110, 53, 42) );
+        points.push_back( ControllerEditor::LinePoint(120, 56, 44) );
+        points.push_back( ControllerEditor::LinePoint(130, 56, 44) );
+        
+        wxFloat64 value = -1;
+        require(ControllerEditor::getLineValueAt(points, 115, 54, 5, &value), "line is found");
+        require_e(value, ==, 42, "value of the nearest segment");
+    }
+    
+    UNIT_TEST( TestNoLineUnderMouse )
+    {
+        std::vector<ControllerEditor::LinePoint> points;
+        wxFloat64 value = -1;
+        require(not ControllerEditor::getLineValueAt(points, 100, 50, 5, &value), "no events, no line");
+        
+        points.push_back( ControllerEditor::LinePoint(100, 50, 40) );
+        points.push_back( ControllerEditor::LinePoint(200, 50, 40) );
+        require(not ControllerEditor::getLineValueAt(points, 150, 60, 5, &value), "too far below the line");
+        require(not ControllerEditor::getLineValueAt(points, 90,  50, 5, &value), "before the line");
+        require(not ControllerEditor::getLineValueAt(points, 210, 50, 5, &value), "after the line");
+        require(value == -1, "value is untouched when nothing is found");
+    }
+    
+    UNIT_TEST( TestValueLabels )
+    {
+        const int TEMPO = PSEUDO_CONTROLLER_TEMPO;
+        const int BEND  = PSEUDO_CONTROLLER_PITCH_BEND;
+        
+        require(ControllerEditor::getValueLabel(TEMPO, false, convertBPMToTempoBend(120)) ==
+                wxString(wxT("120 ")) + _("bpm"), "whole tempo");
+        require(ControllerEditor::getValueLabel(TEMPO, false, convertBPMToTempoBend(92.4f)) ==
+                wxString(wxT("92 ")) + _("bpm"), "tempo rounded down");
+        require(ControllerEditor::getValueLabel(TEMPO, false, convertBPMToTempoBend(92.6f)) ==
+                wxString(wxT("93 ")) + _("bpm"), "tempo rounded up");
+        
+        // halves go up, whatever the precision lost when converting
+        for (int bpm=20; bpm<400; bpm++)
+        {
+            require(ControllerEditor::getValueLabel(TEMPO, false, convertBPMToTempoBend(bpm + 0.5f)) ==
+                    to_wxString(bpm + 1) + wxT(" ") + _("bpm"), "half tempo rounded up");
+        }
+        
+        require(ControllerEditor::getValueLabel(BEND, false, ControllerEvent::fromPitchBendValue(0)) ==
+                wxString(wxT("0 ")) + _("semitones"), "no pitch bend");
+        require(ControllerEditor::getValueLabel(BEND, false, ControllerEvent::fromPitchBendValue(-10)) ==
+                wxString(wxT("0 ")) + _("semitones"), "tiny pitch bend rounded to 0, without a sign");
+        require(ControllerEditor::getValueLabel(BEND, false, ControllerEvent::fromPitchBendValue(2048)) ==
+                wxString::Format(wxT("%+.2f "), 0.5) + _("semitones"), "pitch bend keeps its decimals");
+        require(ControllerEditor::getValueLabel(BEND, false, 0) ==
+                wxString::Format(wxT("%+.2f "), 2.0) + _("semitones"), "highest pitch bend");
+        require(ControllerEditor::getValueLabel(BEND, false, 127) ==
+                wxString::Format(wxT("%+.2f "), -2.0) + _("semitones"), "lowest pitch bend");
+        
+        require(ControllerEditor::getValueLabel(VOLUME, false, 0)   == wxT("100% (127)"), "highest volume");
+        require(ControllerEditor::getValueLabel(VOLUME, false, 127) == wxT("0% (0)"),     "lowest volume");
+        require(ControllerEditor::getValueLabel(VOLUME, false, 127 - 63) == wxT("50% (63)"), "same percentage...");
+        require(ControllerEditor::getValueLabel(VOLUME, false, 127 - 64) == wxT("50% (64)"), "...but another value");
+        
+        // drawn values are not whole numbers, show the value that gets sent
+        require(ControllerEditor::getValueLabel(VOLUME, false, 26.7) == wxT("79% (100)"), "fractional volume");
+        
+        require(ControllerEditor::getValueLabel(SUSTAIN, true, 0)   == _("On"),  "on");
+        require(ControllerEditor::getValueLabel(SUSTAIN, true, 127) == _("Off"), "off");
+    }
+    
+    UNIT_TEST( TestLeftRightLabels )
+    {
+        const int controllers[] = { PAN, BALANCE };
+        for (int n=0; n<2; n++)
+        {
+            const int id = controllers[n];
+            const wxString left  = wxString(_("L")) + wxT(" ");
+            const wxString right = wxString(_("R")) + wxT(" ");
+            
+            // stored values are 127 - [midi value]
+            require(ControllerEditor::getValueLabel(id, false, 127 - 64)  == _("Center"),          "center");
+            require(ControllerEditor::getValueLabel(id, false, 127 - 63)  == left  + wxT("2%"),    "just left of center");
+            require(ControllerEditor::getValueLabel(id, false, 127 - 65)  == right + wxT("2%"),    "just right of center");
+            require(ControllerEditor::getValueLabel(id, false, 127 - 32)  == left  + wxT("50%"),   "halfway left");
+            require(ControllerEditor::getValueLabel(id, false, 127 - 0)   == left  + wxT("100%"),  "fully left");
+            require(ControllerEditor::getValueLabel(id, false, 127 - 127) == right + wxT("100%"),  "fully right");
+        }
+    }
 }
