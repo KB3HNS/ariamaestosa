@@ -23,6 +23,8 @@
 
 #include <wx/intl.h>
 
+#include <vector>
+
 namespace AriaMaestosa
 {
     
@@ -51,6 +53,18 @@ namespace AriaMaestosa
         int m_previous_selection_begin, m_previous_selection_end;
         
         int m_mouse_y;
+        
+        /** true if the mouse is moving over this editor with no button held */
+        bool m_mouse_is_hovering;
+        
+        /** Text of the box that shows the value of the line under the mouse */
+        AriaRenderString m_hover_text;
+        
+        /**
+          * @brief Draw a box with the value of the line under the mouse.
+          * @return false if the mouse is not over the line (nothing is drawn then)
+          */
+        bool renderHoverValue();
         
         float getYZoom() const
         {
@@ -90,6 +104,35 @@ namespace AriaMaestosa
         int m_event_tick_to_delete;
 
     public:
+        
+        /** A point of the line drawn by this editor : where it is on screen, and the event value there */
+        struct LinePoint
+        {
+            float     m_x, m_y;
+            wxFloat64 m_value;
+            
+            LinePoint(float x, float y, wxFloat64 value) : m_x(x), m_y(y), m_value(value) {}
+        };
+        
+        /**
+          * @brief Find the value of the part of a line that is nearest to the mouse.
+          *
+          * Each value is held until the next point : the line is made of horizontal segments, not slopes.
+          * @param points          points of the line, ordered from left to right; the last one only marks
+          *                        where the line ends
+          * @param max_distance    how far from the line the mouse may be, in pixels
+          * @param[out] out_value  the value of the event that is in effect there
+          * @return whether the mouse is close enough to the line; if not, out_value is left untouched
+          */
+        static bool getLineValueAt(const std::vector<LinePoint>& points, float mouse_x, float mouse_y,
+                                   float max_distance, wxFloat64* out_value);
+        
+        /**
+          * @brief Get a human-readable version of an event value, with its unit
+          * @param value   value as stored in events, i.e. 127 - [midi value]
+          * @param on_off  whether this controller only has "on" and "off" states
+          */
+        static wxString getValueLabel(int controller, bool on_off, wxFloat64 value);
         
         ControllerEditor(GraphicalTrack* track);
         ~ControllerEditor();

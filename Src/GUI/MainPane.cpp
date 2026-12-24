@@ -1219,6 +1219,16 @@ void MainPane::mouseLeftWindow(wxMouseEvent& event)
 
         invalidateMouseEvents = true; // ignore all mouse events until a new click/drag is begun
     }
+    else if (getMainFrame()->getSequenceAmount() > 0)
+    {
+        // let editors remove whatever they were showing under the mouse
+        GraphicalSequence* gseq = getMainFrame()->getCurrentGraphicalSequence();
+        Sequence* seq = getMainFrame()->getCurrentSequence();
+        for (int n=0; n<seq->getTrackAmount(); n++)
+        {
+            gseq->getGraphicsFor(seq->getTrack(n))->processMouseOutsideOfMe();
+        }
+    }
 
     if (m_mouse_hovering_tabs)
     {

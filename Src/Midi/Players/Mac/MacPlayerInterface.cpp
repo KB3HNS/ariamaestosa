@@ -229,8 +229,9 @@ namespace AriaMaestosa
             
             jdksequencer = new jdksmidi::MIDISequencer(jdkmidiseq);
             
-            g_current_tick = m_start_tick;
-            g_current_accurate_tick = m_start_tick;
+            // these are relative to the start tick
+            g_current_tick = 0;
+            g_current_accurate_tick = 0;
         }
         
         void go(int* startTick /* out */)
