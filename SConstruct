@@ -67,11 +67,9 @@ class RecursiveGlob:
         self.files = os.listdir(self.directory)
         self.index = 0
 
-        #if 'libjdkmidi' in self.directory:
-        #    # ignore libjdkmidi stuff
-        #    self.pop_dir()
-        if 'scons' in self.directory:
-            # ignore scons stuff
+        if 'scons' in self.directory or os.path.normpath(self.directory) == 'midifile':
+            # ignore scons stuff. Also ignore the midifile submodule, because it contains many
+            # command-line tools that we don't want to build (see where its sources are added below)
             self.pop_dir()
             
     def __getitem__(self, index):
@@ -312,7 +310,7 @@ def compile_Aria(which_os):
         sys.exit(0)
         
     # init common header search paths
-    env.Append(CPPPATH = ['./Src','.','./libjdkmidi/include','./rtmidi'])
+    env.Append(CPPPATH = ['./Src','.','./midifile/include','./rtmidi'])
 
     print(" ")
 
@@ -322,6 +320,14 @@ def compile_Aria(which_os):
     sources = []
     for file in RecursiveGlob(".", "*.cpp"):
         sources = sources + [file]
+
+    # add the midifile library (a git submodule), except for its command-line tools
+    midifile_sources = [os.path.join('midifile', 'src', file) for file in
+                        ['Binasc.cpp', 'MidiEvent.cpp', 'MidiEventList.cpp', 'MidiFile.cpp', 'MidiMessage.cpp']]
+    if not os.path.exists(midifile_sources[0]):
+        sys.stderr.write("!! The midifile library is missing, please run 'git submodule update --init'\n")
+        sys.exit(1)
+    sources = sources + midifile_sources
 
     # add additional flags if any
     user_flags = ARGUMENTS.get('CXXFLAGS', 0)

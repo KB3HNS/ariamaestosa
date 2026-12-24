@@ -15,22 +15,18 @@
 
 #ifdef _ALSA
 
-#include <glib.h>
-
 #include "AriaCore.h"
-#include "Midi/Players/Alsa/AlsaNotePlayer.h"
-#include "Midi/Players/Alsa/AlsaPort.h"
+#include "Midi/Players/Alsa/FluidSynthLauncher.h"
+#include "Midi/Players/MidiFileSequencer.h"
+#include "Midi/Players/RtMidiOutput.h"
 #include "Midi/Players/Sequencer.h"
 #include "IO/IOUtils.h"
-
-#include <alsa/asoundlib.h>
 
 #include "Midi/Players/PlatformMidiManager.h"
 #include "Midi/CommonMidiUtils.h"
 #include "Midi/Sequence.h"
 #include "PreferencesData.h"
 #include "GUI/MainFrame.h"
-#include "IO/MidiToMemoryStream.h"
 #include "IO/IOUtils.h"
 #include "Dialogs/WaitWindow.h"
 #include "Midi/MeasureData.h"
@@ -46,34 +42,51 @@
 #include <wx/utils.h>
 #include <wx/process.h>
 #include <wx/filename.h>
+#include <wx/regex.h>
 
-#include "jdksmidi/world.h"
-#include "jdksmidi/track.h"
-#include "jdksmidi/multitrack.h"
-#include "jdksmidi/filereadmultitrack.h"
-#include "jdksmidi/fileread.h"
-#include "jdksmidi/fileshow.h"
-#include "jdksmidi/filewritemultitrack.h"
-#include "jdksmidi/msg.h"
-#include "jdksmidi/sysex.h"
-#include "jdksmidi/sequencer.h"
+#include "MidiFile.h"
+#include "RtMidi.h"
 
 namespace AriaMaestosa
 {
 
-bool sound_available = false;
-
-MidiContext* context = NULL;
+bool g_playing = false;
 
 bool must_stop=false;
 Sequence* g_sequence;
 
-void cleanup_after_playback()
+/**
+  * @brief  Find which port to use
+  * @param  names   the available ports
+  * @param  setting the port saved in the preferences
+  * @return the index of the port within 'names', or -1 if not found
+  */
+int choosePort(const wxArrayString& names, const wxString& setting)
 {
-    if (not sound_available) return;
-
-    context->setPlaying(false);
-    AlsaPlayerStuff::resetAllControllers();
+    if (setting == DEFAULT_PORT) return RtMidiOutput::getDefaultPort(names);
+    
+    const int port = RtMidiOutput::findPort(names, setting);
+    if (port != -1) return port;
+    
+    // Before RtMidi was used, the saved name was "<client number>:<port number> <port name>", for instance
+    // "128:0 Synth input port (24071:0)" or "14:0 Midi Through Port-0". RtMidi uses "<client name>:<port number>".
+    wxRegEx oldFormat(wxT("^[0-9]+:[0-9]+ (.*)$"));
+    if (oldFormat.Matches(setting))
+    {
+        const wxString oldName = oldFormat.GetMatch(setting, 1);
+        for (unsigned int n=0; n<names.Count(); n++)
+        {
+            const wxString client = names[n].BeforeLast(wxT(':'));
+            if (oldName.StartsWith(wxT("Synth input")) ? client.StartsWith(wxT("FLUID Synth"))
+                                                       : (not client.IsEmpty() and oldName.StartsWith(client)))
+            {
+                return n;
+            }
+        }
+        return RtMidiOutput::getDefaultPort(names);
+    }
+    
+    return -1;
 }
 
 int currentTick;
@@ -177,39 +190,36 @@ void* export_audio_func( void *ptr )
 
 class SequencerThread : public wxThread
 {
-    jdksmidi::MIDIMultiTrack* jdkmidiseq;
-    jdksmidi::MIDISequencer* jdksequencer;
+    smf::MidiFile* m_midi_file;
+    MidiFileSequencer* m_file_sequencer;
     int songLengthInTicks;
     bool selectionOnly;
     int m_start_tick;
+    RtMidiOutput& m_output;
     
 public:
     
-    SequencerThread(const bool selectionOnly)
+    SequencerThread(const bool selectionOnly, RtMidiOutput& output) : m_output(output)
     {
-        jdkmidiseq = NULL;
-        jdksequencer = NULL;
+        m_midi_file = NULL;
+        m_file_sequencer = NULL;
         SequencerThread::selectionOnly = selectionOnly;
     }
     ~SequencerThread()
     {
-        if (jdksequencer != NULL) delete jdksequencer;
-        if (jdkmidiseq != NULL) delete jdkmidiseq;
+        if (m_file_sequencer != NULL) delete m_file_sequencer;
+        if (m_midi_file != NULL) delete m_midi_file;
     }
 
     void prepareSequencer()
     {
-        jdkmidiseq = new jdksmidi::MIDIMultiTrack();
+        m_midi_file = new smf::MidiFile();
         songLengthInTicks = -1;
-        int trackAmount = -1;
         m_start_tick = 0;
-        makeJDKMidiSequence(g_sequence, *jdkmidiseq, selectionOnly, &songLengthInTicks,
-                            &m_start_tick, &trackAmount, true /* for playback */);
+        makeMidiSequence(g_sequence, *m_midi_file, selectionOnly, &songLengthInTicks,
+                         &m_start_tick, true /* for playback */);
 
-        //std::cout << "trackAmount=" << trackAmount << " start_tick=" << m_start_tick<<
-        //        " songLengthInTicks=" << songLengthInTicks << std::endl;
-
-        jdksequencer = new jdksmidi::MIDISequencer(jdkmidiseq);
+        m_file_sequencer = new MidiFileSequencer(*m_midi_file);
     }
 
     void go(int* startTick /* out */)
@@ -230,10 +240,11 @@ public:
     ExitCode Entry()
     {
         AriaSequenceTimer timer(g_sequence);
-        timer.run(jdksequencer, songLengthInTicks);
+        timer.run(m_file_sequencer, songLengthInTicks);
 
         must_stop = true;
-        cleanup_after_playback();
+        m_output.reset();
+        g_playing = false; // last, a new thread may be started from now on
 
         return 0;
     }
@@ -243,32 +254,71 @@ public:
 #pragma mark -
 #endif
 
+/**
+  * @ingroup midi.players
+  *
+  * Main interface for playback on Linux. MIDI messages are sent through RtMidi, which uses the ALSA sequencer.
+  */
 class AlsaMidiManager : public PlatformMidiManager
 {
+    RtMidiOutput  m_output;
+    wxArrayString m_port_names;
+    
+    bool play(Sequence* sequence, /*out*/int* startTick, const bool selectionOnly)
+    {
+        if (not m_output.isOpen()) return true;
+
+        if (g_playing)
+        {
+            std::cout << "cannot play, it's already playing" << std::endl;
+            return false; //already playing
+        }
+        m_output.stopNote();
+        must_stop = false;
+        g_playing = true;
+
+        g_sequence = sequence;
+        currentTick = 0;
+        g_current_accurate_tick = 0;
+
+        SequencerThread* seqthread = new SequencerThread(selectionOnly, m_output);
+        seqthread->go(startTick);
+
+        // don't touch the current tick here : it is relative to the start tick, was reset to 0 above,
+        // and is now being updated by the sequencer thread
+        m_start_tick = *startTick;
+        
+        return true;
+    }
+    
 public:
     // called when app opens
     virtual void initMidiPlayer()
     {
         wxLogVerbose( wxT("AlsaMidiManager::initMidiPlayer (enter)") );
-        AlsaPlayerStuff::alsa_output_module_init();
+        PreferencesData* prefs = PreferencesData::getInstance();
         
-        context = new MidiContext();
+        if (prefs->getBoolValue(SETTING_ID_LAUNCH_FLUIDSYNTH, false)) launchFluidSynthIfNeeded();
         
-        const bool launchFluidSynth = (PreferencesData::getInstance()->getBoolValue("launchFluidSynth", false));
-        
-        if (not context->openDevice(launchFluidSynth))
+        m_port_names = RtMidiOutput::getPortNames();
+        if (m_port_names.IsEmpty())
         {
-            wxMessageBox( _("Failed to open ALSA device, sound will be unavailable (you can try selecting another output device from the 'Output' menu)") );
-            std::cerr << "failed to open ALSA device" << std::endl;
-            sound_available = false;
-            AlsaPlayerStuff::alsa_output_module_free();
+            wxMessageBox( _("No midi port found, no sound will be available.") );
             return;
         }
-        sound_available = true;
         
-        AlsaPlayerStuff::alsa_output_module_setContext(context);
+        const wxString setting = prefs->getValue(SETTING_ID_MIDI_OUTPUT);
+        const int port = choosePort(m_port_names, setting);
+        if (port == -1 or not m_output.open(m_port_names[port]))
+        {
+            wxString errorMsg = _("The selected ALSA device (%s) could not be opened.");
+            errorMsg.Replace(wxT("%s"), (port == -1 ? setting : m_port_names[port]));
+            wxMessageBox( errorMsg );
+            return;
+        }
         
-        context->setPlaying(false);
+        // the name may be different from the saved one, and the 'Output' menu looks for the name of the port in use
+        prefs->setValue(SETTING_ID_MIDI_OUTPUT, m_port_names[port]);
         
         wxLogVerbose( wxT("AlsaMidiManager::initMidiPlayer (exit)") );
     }
@@ -278,112 +328,24 @@ public:
     {
         wxLogVerbose( wxT("AlsaMidiManager::freeMidiPlayer") );
         
-        if (context != NULL)
-        {
-            context->closeDevice();
-            delete context;
-        }
-        AlsaPlayerStuff::alsa_output_module_free();
-        sound_available = false;
+        must_stop = true; // if playing, the thread will exit by itself
+        m_output.close();
     }
 
     virtual bool playSequence(Sequence* sequence, /*out*/int* startTick)
     {
-        if (not sound_available) return true;
-
-        // std::cout << "  * playSequencer" << std::endl;
-        if (context->isPlaying())
-        {
-            std::cout << "cannot play, it's already playing" << std::endl;
-            return false; //already playing
-        }
-        AlsaPlayerStuff::stopNoteIfAny();
-        must_stop = false;
-        context->setPlaying(true);
-
-        g_sequence = sequence;
-        currentTick = 0;
-        g_current_accurate_tick = 0;
-
-        // std::cout << "  * playSequencer - creating new thread" << std::endl;
-
-        SequencerThread* seqthread = new SequencerThread(false /* selection only */);
-        seqthread->go(startTick);
-
-        // don't touch the current tick here : it is relative to the start tick, was reset to 0 above,
-        // and is now being updated by the sequencer thread
-        m_start_tick = *startTick;
-        
-        return true;
+        return play(sequence, startTick, false /* selection only */);
     }
 
     virtual bool playSelected(Sequence* sequence, /*out*/int* startTick)
     {
-        if (not sound_available) return true;
-
-        if (context->isPlaying()) return false; //already playing
-        AlsaPlayerStuff::stopNoteIfAny();
-        must_stop = false;
-        context->setPlaying(true);
-
-        g_sequence = sequence;
-        currentTick = 0;
-        g_current_accurate_tick = 0;
-
-        SequencerThread* seqthread = new SequencerThread(true /* selection only */);
-        seqthread->go(startTick);
-
-        // don't touch the current tick here : it is relative to the start tick, was reset to 0 above,
-        // and is now being updated by the sequencer thread
-        m_start_tick = *startTick;
-        
-        return true;
-
-
-    /*
-            if (context->isPlaying()) return false; //already playing
-            stopNoteIfAny();
-            must_stop = false;
-
-            PlatformMidiManager::get()->sequence = sequence;
-            PlatformMidiManager::get()->currentTick = 0;
-
-            songLengthInTicks = -1;
-
-            makeMidiBytes(sequence, true, &songLengthInTicks, startTick, &data, &datalength, true);
-
-            stored_songLength = songLengthInTicks + sequence->ticksPerQuarterNote();
-
-            // start in a new thread as to not block the UI during playback;
-            threads::add_events.runFunction(&add_events_func);
-
-            context->setPlaying(true);
-            return true;
-            */
+        return play(sequence, startTick, true /* selection only */);
     }
 
     // returns current midi tick, or -1 if over
     virtual int trackPlaybackProgression()
     {
-        if (not sound_available) return 0;
-
         return currentTick;
-
-/*
-        //std::cout << "trackPlaybackProgression ";
-        if (context->isPlaying() and currentTick != -1)
-        {
-            //std::cout << "returning " << currentTick << std::endl;
-            return currentTick;
-        }
-        else
-        {
-            //std::cout << "SONG DONE" << std::endl;
-            //must_stop = true;
-            //Core::songHasFinishedPlaying();
-            return -1;
-        }
-         * */
     }
 
     virtual int getAccurateTick()
@@ -393,9 +355,7 @@ public:
     
     virtual bool seq_must_continue()
     {
-        if (not sound_available) return false;
-
-        return !must_stop;
+        return not must_stop;
     }
 
     virtual void seq_notify_current_tick(const int tick)
@@ -410,30 +370,13 @@ public:
     
     virtual bool isPlaying()
     {
-        if (not sound_available) return false;
-
-        return context->isPlaying();
+        return g_playing;
     }
 
     virtual void stop()
     {
         must_stop = true;
-        //context->setPlaying(false);
-
-        //cleanup_after_playback();
     }
-
-    /*
-    // midi tick currently being played, -1 if none
-    int getCurrentTick()
-    {
-        std::cout << "get current tick..." << std::endl;
-        if (context->isPlaying())
-            return currentTick;
-        else
-            return -1;
-    }
-    */
 
     virtual const wxString getAudioExtension()
     {
@@ -445,56 +388,9 @@ public:
         return  wxString( _("WAV file")) + wxT("|*.wav");
     }
 
-    /*
-    void trackPlayback_thread_loop()
-    {
-        while(!PlatformMidiManager::get()->must_stop)
-        {
-
-            PlatformMidiManager::get()->currentTick = seqContext->getCurrentTick();
-
-            if (PlatformMidiManager::get()->currentTick >=
-            PlatformMidiManager::get()->songLengthInTicks or
-            PlatformMidiManager::get()->currentTick==-1) PlatformMidiManager::get()->must_stop=true;
-        }
-
-        // clean up any events remaining on the queue and stop it
-        snd_seq_drop_output(seqContext->getAlsaHandle());
-        seqContext->stopTimer();
-        PlatformMidiManager::get()->allSoundOff();
-
-        PlatformMidiManager::get()->currentTick = -1;
-
-        if (root != NULL)
-        {
-            md_free(MD_ELEMENT(root));
-            root = NULL;
-        }
-
-        delete seqContext;
-
-        // Restore signal handler
-        //signal(SIGINT, SIG_DFL);// FIXME - are these removed or not?
-        context->setPlaying(false);
-
-        PlatformMidiManager::get()->resetAllControllers();
-
-    }
-    */
-
     virtual wxArrayString getOutputChoices()
     {
-		wxArrayString out;
-		
-		const int deviceAmount = context->getDeviceAmount();
-		for (int n=0; n<deviceAmount; n++)
-		{
-			MidiDevice* md = context->getDevice(n);
-			std::cout << (const char*)md->name.mb_str() << std::endl;
-			out.Add(md->getFullName());
-		}
-		
-        return out;
+        return m_port_names;
     }
     
     class AudioExportDialog : public wxDialog
@@ -612,42 +508,40 @@ public:
     
     virtual void playNote(int noteNum, int volume, int duration, int channel, int instrument)
     {
-        if (not sound_available) return;
+        if (g_playing) return;
 
-        AlsaPlayerStuff::playNote(noteNum, volume, duration, channel, instrument);
+        m_output.playNote(noteNum, volume, duration, channel, instrument);
     }
 
     virtual void stopNote()
     {
-        if (not sound_available) return;
-
-        AlsaPlayerStuff::stopNote();
+        m_output.stopNote();
     }
 
     virtual void seq_note_on(const int note, const int volume, const int channel)
     {
-        AlsaPlayerStuff::seq_note_on(note, volume, channel);
+        m_output.noteOn(note, volume, channel);
     }
 
 
     virtual void seq_note_off(const int note, const int channel)
     {
-        AlsaPlayerStuff::seq_note_off(note, channel);
+        m_output.noteOff(note, channel);
     }
 
     virtual void seq_prog_change(const int instrumentID, const int channel)
     {
-        AlsaPlayerStuff::seq_prog_change(instrumentID, channel);
+        m_output.programChange(instrumentID, channel);
     }
 
     virtual void seq_controlchange(const int controller, const int value, const int channel)
     {
-        AlsaPlayerStuff::seq_controlchange(controller, value, channel);
+        m_output.controlChange(controller, value, channel);
     }
 
     virtual void seq_pitch_bend(const int value, const int channel)
     {
-        AlsaPlayerStuff::seq_pitch_bend(value, channel);
+        m_output.pitchBend(value, channel);
     }
 
 };
@@ -675,6 +569,9 @@ AlsaMidiManagerFactory g_alsa_midi_manager_factory;
 // ----------------------------------------------------------------------------------------------------------
 // ----------------------------------------------------------------------------------------------------------
 
+// defined in PlatformMidiManager.cpp
+extern AriaMaestosa::PlatformMidiManager* g_manager;
+
 namespace TestAlsaPlayer
 {
     using namespace AriaMaestosa;
@@ -682,14 +579,24 @@ namespace TestAlsaPlayer
     /**
       * Start playing at measure 55 of a 65 measures song, then return what the player reports as
       * progression right after playback started.
-      * Uses an ALSA client that is not connected to anything, so nothing is audible.
+      * Plays to a virtual port created by this test, so nothing is audible.
       * @return false if the ALSA sequencer is not available on this machine
       */
     bool playFromMeasure55(const bool selectionOnly, int* startTick, int* expectedStartTick,
                            int* progression, int* accurateTick)
     {
-        snd_seq_t* handle = NULL;
-        if (snd_seq_open(&handle, "default", SND_SEQ_OPEN_OUTPUT, 0) < 0) return false;
+        // include the process ID, in case tests are run several times simultaneously
+        const wxString client = wxString::Format(wxT("Aria unit test player %lu"), wxGetProcessId());
+        OwnerPtr<RtMidiIn> input;
+        try
+        {
+            input = new RtMidiIn((const char*)client.utf8_str());
+        }
+        catch (RtError&)
+        {
+            return false;
+        }
+        input->openVirtualPort("in");
 
         Sequence* seq = new Sequence(NULL, NULL, NULL, NULL, false);
         TestSequenceProvider provider(seq);
@@ -711,23 +618,17 @@ namespace TestAlsaPlayer
         t->selectNote(0, true, true);
         seq->addTrack(t);
 
-        PlatformMidiManager::get(); // make sure it's created from the main thread
-
-        MidiContext* previousContext = context;
-        const bool previousSoundAvailable = sound_available;
-
-        MidiContext testContext;
-        testContext.destlist = g_array_new(0, 0, sizeof(snd_seq_addr_t)); // freed by ~MidiContext
-        testContext.sequencer = handle;
-        testContext.address.client = snd_seq_client_id(handle);
-        testContext.address.port = snd_seq_create_simple_port(handle, "Aria unit test", SND_SEQ_PORT_CAP_READ,
-                                                              SND_SEQ_PORT_TYPE_APPLICATION);
-        testContext.setPlaying(false);
-        context = &testContext;
-        sound_available = true;
-        AlsaPlayerStuff::alsa_output_module_setContext(context);
+        PreferencesData* prefs = PreferencesData::getInstance();
+        const wxString previousOutput = prefs->getValue(SETTING_ID_MIDI_OUTPUT);
+        const wxString previousLaunch = prefs->getValue(SETTING_ID_LAUNCH_FLUIDSYNTH);
+        prefs->setValue(SETTING_ID_MIDI_OUTPUT, client + wxT(":0"));
+        prefs->setValue(SETTING_ID_LAUNCH_FLUIDSYNTH, wxT("false"));
 
         AlsaMidiManager player;
+        PlatformMidiManager* previousManager = g_manager;
+        g_manager = &player; // the sequencer sends its events to the current manager
+        player.initMidiPlayer();
+
         *startTick = -1;
         if (selectionOnly) player.playSelected(seq, startTick);
         else               player.playSequence(seq, startTick);
@@ -735,13 +636,32 @@ namespace TestAlsaPlayer
         *progression  = player.trackPlaybackProgression();
         *accurateTick = player.getAccurateTick();
 
-        player.stop();
-        while (player.isPlaying()) wxMilliSleep(5);
-        wxMilliSleep(100); // the thread still resets controllers after clearing the 'playing' flag
+        // wait for the note to be played
+        bool notePlayed = false;
+        for (int n=0; n<400 and not notePlayed; n++)
+        {
+            std::vector<unsigned char> message;
+            input->getMessage(&message);
+            notePlayed = (message.size() == 3 and (message[0] & 0xF0) == 0x90 and message[2] == 100);
+            if (message.empty()) wxMilliSleep(5);
+        }
 
-        sound_available = previousSoundAvailable;
-        context = previousContext;
-        snd_seq_close(handle);
+        // closing the port must stop playback
+        player.freeMidiPlayer();
+        bool stopped = false;
+        for (int n=0; n<400 and not stopped; n++)
+        {
+            stopped = not player.isPlaying();
+            if (not stopped) wxMilliSleep(5);
+        }
+        wxMilliSleep(50); // let the thread exit
+
+        g_manager = previousManager;
+        prefs->setValue(SETTING_ID_MIDI_OUTPUT, previousOutput);
+        prefs->setValue(SETTING_ID_LAUNCH_FLUIDSYNTH, previousLaunch);
+
+        require(notePlayed, "the note is sent to the selected port");
+        require(stopped, "closing the port stops playback");
         delete seq;
         return true;
     }
@@ -760,6 +680,23 @@ namespace TestAlsaPlayer
         // The GUI and the recording code add the start tick to these, so they must not include it already
         require_e(progression,  <, expectedStartTick, "progression is relative to the start tick");
         require_e(accurateTick, <, expectedStartTick, "accurate tick is relative to the start tick");
+    }
+
+    UNIT_TEST( TestChoosePort )
+    {
+        wxArrayString names;
+        names.Add(wxT("Midi Through:0"));
+        names.Add(wxT("Piano:0"));
+        names.Add(wxT("FLUID Synth (1234):0"));
+
+        require_e(choosePort(names, DEFAULT_PORT), ==, 1, "default port");
+        require_e(choosePort(names, wxT("FLUID Synth (55):0")), ==, 2, "FluidSynth was restarted");
+        require_e(choosePort(names, wxT("Organ:0")), ==, -1, "disconnected device");
+
+        // names saved by previous versions of Aria
+        require_e(choosePort(names, wxT("128:0 Synth input port (24071:0)")), ==, 2, "old name of FluidSynth");
+        require_e(choosePort(names, wxT("14:0 Midi Through Port-0")), ==, 0, "old name of another port");
+        require_e(choosePort(names, wxT("20:0 Organ MIDI 1")), ==, 1, "old name of a disconnected device");
     }
 
     UNIT_TEST( TestPlaySequenceProgression )

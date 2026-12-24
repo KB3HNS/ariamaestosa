@@ -14,13 +14,12 @@
 
 #ifdef __WIN32__
 
-#include "jdksmidi/world.h"
-#include "jdksmidi/multitrack.h"
-#include "jdksmidi/sequencer.h"
+#include "MidiFile.h"
 #include "AriaCore.h"
 #include "Dialogs/WaitWindow.h"
 #include "IO/IOUtils.h"
-#include "IO/MidiToMemoryStream.h"
+#include "Midi/Players/MidiFileSequencer.h"
+#include "Midi/Players/RtMidiOutput.h"
 #include "Midi/Players/Sequencer.h"
 #include "Midi/Players/PlatformMidiManager.h"
 #include "Midi/CommonMidiUtils.h"
@@ -30,72 +29,21 @@
 #include <wx/string.h>
 #include <wx/utils.h>
 #include <wx/process.h>
+#include <wx/regex.h>
 #include <wx/strconv.h>
 #include <wx/timer.h>
 #include <wx/intl.h>
 #include <wx/log.h>
 #include <wx/msgdlg.h>
 
-#include <sstream>
-
-#include <Windows.h>
-
-/** macro to pack a MIDI short message */
-#define MAKEMIDISHORTMSG(cStatus, cChannel, cData1, cData2)            \
-cStatus | cChannel | (((UINT)cData1) << 8) | (((DWORD)cData2) << 16)
-
-
-#define ROUND(x) (int) ((x)+0.5)
-
-
-// MIDI Status Bytes for Channel Voice Messages
-const int MIDI_NOTE_OFF         = 0x80;
-const int MIDI_NOTE_ON          = 0x90;
-const int MIDI_POLY_PRESSURE    = 0xA0;
-const int MIDI_CONTROL_CHANGE   = 0xB0;
-const int MIDI_PROGRAM_CHANGE   = 0xC0;
-const int MIDI_CHANNEL_PRESSURE = 0xD0;
-const int MIDI_AFTERTOUCH       = 0xD0;  // synonym for channel pressure
-const int MIDI_PITCH_WHEEL      = 0xE0;
-
-
 namespace AriaMaestosa
 {
-    class StopNoteTimer : public wxTimer
-    {
-    public:
-        
-        StopNoteTimer() : wxTimer(){ }
-        
-        void Notify()
-        {
-            PlatformMidiManager::get()->stopNote();
-            wxTimer::Stop();
-        }
-        
-        void start(int duration)
-        {
-            wxTimer::Start(duration);
-        }
-    };
-    
     // FIXME: cheap way to pass parameters to the thread
     int songLengthInTicks = -1;
     bool playing = false;
     int current_tick = -1;
     int g_current_accurate_tick;
 
-    HMIDIOUT m_hOutMidiDevice = 0;
-    bool m_bOutOpen = false;
-    int lastPlayedNote = -1, lastChannel;
-    StopNoteTimer* stopNoteTimer = NULL;
-    
-    /** all sound off, reset all controllers, reset pitch bend, etc. */
-    void cleanup_after_playback()
-    {
-        midiOutReset(m_hOutMidiDevice);
-    }
-    
     /**
       * @ingroup midi.players
       *
@@ -103,41 +51,38 @@ namespace AriaMaestosa
       */
     class SequencerThread : public wxThread
     {
-        jdksmidi::MIDIMultiTrack* jdkmidiseq;
-        jdksmidi::MIDISequencer* jdksequencer;
+        smf::MidiFile* m_midi_file;
+        MidiFileSequencer* m_file_sequencer;
         int songLengthInTicks;
         bool selectionOnly;
         int m_start_tick;
         Sequence* sequence;
+        RtMidiOutput& m_output;
         
     public:
         
-        SequencerThread(const bool selectionOnly, Sequence* sequence)
+        SequencerThread(const bool selectionOnly, Sequence* sequence, RtMidiOutput& output) : m_output(output)
         {
-            jdkmidiseq = NULL;
-            jdksequencer = NULL;
+            m_midi_file = NULL;
+            m_file_sequencer = NULL;
             SequencerThread::selectionOnly = selectionOnly;
             SequencerThread::sequence = sequence;
         }
         ~SequencerThread()
         {
-            if (jdksequencer != NULL) delete jdksequencer;
-            if (jdkmidiseq != NULL) delete jdkmidiseq;
+            if (m_file_sequencer != NULL) delete m_file_sequencer;
+            if (m_midi_file != NULL) delete m_midi_file;
         }
         
         void prepareSequencer()
         {
-            jdkmidiseq = new jdksmidi::MIDIMultiTrack();
+            m_midi_file = new smf::MidiFile();
             songLengthInTicks = -1;
-            int trackAmount = -1;
             m_start_tick = 0;
-            makeJDKMidiSequence(sequence, *jdkmidiseq, selectionOnly, &songLengthInTicks,
-                                &m_start_tick, &trackAmount, true /* for playback */);
+            makeMidiSequence(sequence, *m_midi_file, selectionOnly, &songLengthInTicks,
+                             &m_start_tick, true /* for playback */);
             
-            //std::cout << "trackAmount=" << trackAmount << " start_tick=" << m_start_tick<<
-            //        " songLengthInTicks=" << songLengthInTicks << std::endl;
-            
-            jdksequencer = new jdksmidi::MIDISequencer(jdkmidiseq);
+            m_file_sequencer = new MidiFileSequencer(*m_midi_file);
         }
         
         void go(int* startTick /* out */)
@@ -158,10 +103,10 @@ namespace AriaMaestosa
         ExitCode Entry()
         {
             AriaSequenceTimer timer(sequence);
-            timer.run(jdksequencer, songLengthInTicks);
+            timer.run(m_file_sequencer, songLengthInTicks);
             
-            playing = false;
-            cleanup_after_playback();
+            m_output.reset();
+            playing = false; // last, a new thread may be started from now on
             
             return 0;
         }
@@ -171,10 +116,12 @@ namespace AriaMaestosa
     /**
       * @ingroup midi.players
       *
-      * Main interface for playback on Windows
+      * Main interface for playback on Windows. MIDI messages are sent through RtMidi.
       */
     class WinMidiManager : public PlatformMidiManager
     {
+        RtMidiOutput m_output;
+        
         bool play(Sequence* sequence, /*out*/int* startTick, bool selectionOnly);
     public:
         
@@ -225,7 +172,7 @@ namespace AriaMaestosa
         {
             if (current_tick == -1)
             {
-                cleanup_after_playback();
+                m_output.reset();
                 return -1;
             }
             
@@ -238,61 +185,6 @@ namespace AriaMaestosa
         }
         
         wxArrayString m_devices;
-        
-        class DeviceEnumerator
-        {
-            int i;
-            int midi_num_outputs;
-            LPMIDIOUTCAPS midi_out_caps;
-
-        public:
-            DeviceEnumerator()
-            {
-                i = 0;
-                midi_num_outputs = midiOutGetNumDevs();
-                midi_out_caps = (LPMIDIOUTCAPS)malloc(sizeof(MIDIOUTCAPS)*midi_num_outputs);
-
-            }
-            ~DeviceEnumerator()
-            {
-                free(midi_out_caps);
-            }
-            
-            bool hasNext()
-            {
-                return i < midi_num_outputs;
-            }
-            
-            void next()
-            {
-                i++;
-            }
-            
-            int getDeviceID() const
-            {
-                return i;
-            }
-            
-            wxString getDeviceName()
-            {
-                DWORD wRtn;
-                wRtn = midiOutGetDevCaps(i, (LPMIDIOUTCAPS) & midi_out_caps[i],
-                                         sizeof(MIDIOUTCAPS));
-                if (wRtn == MMSYSERR_NOERROR)
-                {
-                    // see http://msdn.microsoft.com/en-us/library/dd798467%28VS.85%29.aspx
-                    wxString s;
-                    s << wxString(midi_out_caps[i].szPname, wxMBConvUTF16()).mb_str()
-                      << wxT(" v") << midi_out_caps[i].vDriverVersion;
-                    return s;
-                }
-                else
-                {
-                    fprintf(stderr, "[WinPlayer] WARNING: Cannot retrieve name of output device %i\n", i);
-                    return wxT("");
-                }
-            }
-        };
         
         virtual wxArrayString getOutputChoices()
         {
@@ -308,142 +200,60 @@ namespace AriaMaestosa
         // called when app opens
         virtual void initMidiPlayer()
         {
+            PreferencesData* prefs = PreferencesData::getInstance();
+            wxString driver = prefs->getValue(SETTING_ID_MIDI_OUTPUT);
+            m_devices = RtMidiOutput::getPortNames();
             
-            if (not m_bOutOpen)
+            int port;
+            if (driver == DEFAULT_PORT || driver == _("Windows Software Synthesizer"))
             {
-                wxString driver = PreferencesData::getInstance()->getValue(SETTING_ID_MIDI_OUTPUT);
+                prefs->setValue(SETTING_ID_MIDI_OUTPUT, _("Windows Software Synthesizer"));
                 
-                int deviceID = -1;
+                // the first device is the synthesizer that comes with Windows
+                port = RtMidiOutput::getDefaultPort(m_devices);
+            }
+            else
+            {
+                port = RtMidiOutput::findPort(m_devices, driver);
                 
-                // enumerate devices
-                for (DeviceEnumerator e; e.hasNext(); e.next())
+                if (port == -1)
                 {
-                    wxString name = e.getDeviceName();
-                    m_devices.Add(name);
-                    if (name == driver)
-                    {
-                        deviceID = e.getDeviceID();
-                    }
+                    // Before RtMidi was used, the saved name ended with the version of the driver, e.g. " v256"
+                    wxRegEx version(wxT(" v[0-9]+$"));
+                    version.Replace(&driver, wxEmptyString);
+                    port = RtMidiOutput::findPort(m_devices, driver);
+                    if (port != -1) prefs->setValue(SETTING_ID_MIDI_OUTPUT, m_devices[port]);
                 }
                 
-                int e;
-                
-                if (driver == DEFAULT_PORT || driver == _("Windows Software Synthesizer"))
-                {
-                    if (driver == DEFAULT_PORT)
-                    {
-                        PreferencesData::getInstance()->setValue(SETTING_ID_MIDI_OUTPUT, _("Windows Software Synthesizer"));
-                    }
-                    
-                    e = ::midiOutOpen(&m_hOutMidiDevice,
-                                      MIDI_MAPPER,
-                                      NULL,
-                                      NULL,
-                                      CALLBACK_NULL
-                                      );
-                }
-                else if (deviceID != -1)
-                {
-                    e = ::midiOutOpen(&m_hOutMidiDevice,
-                                      deviceID,
-                                      NULL,
-                                      NULL,
-                                      CALLBACK_NULL
-                                      );
-                }
-                else
+                if (port == -1)
                 {
                     wxMessageBox( wxString(wxT("Cannot locate MIDI output ")) + driver );
                     return;
                 }
-                
-                if (e != 0)
-                {
-                    wxMessageBox( _("Failed to initialize MIDI out device") );
-                    switch (e)
-                    {
-                        case MIDIERR_NODEVICE:
-                            wxLogError(wxT("Failed to open windows MIDI output device, reason : MIDIERR_NODEVICE"));
-                            break;
-                        case MMSYSERR_ALLOCATED:
-                            wxLogError(wxT("Failed to open windows MIDI output device, reason : MMSYSERR_ALLOCATED"));
-                            break;
-                        case MMSYSERR_BADDEVICEID:
-                            wxLogError(wxT("Failed to open windows MIDI output device, reason : MMSYSERR_BADDEVICEID"));
-                            break;
-                        case MMSYSERR_INVALPARAM:
-                            wxLogError(wxT("Failed to open windows MIDI output device, reason : MMSYSERR_INVALPARAM"));
-                            break;
-                        case MMSYSERR_NOMEM:
-                            wxLogError(wxT("Failed to open windows MIDI output device, reason : MMSYSERR_NOMEM"));
-                            break;
-                        default:
-                            wxLogError(wxT("Failed to open windows MIDI output device, reason : <unknown>"));
-                            break;
-                    }
-                    wxLogError(wxString::Format(wxT("(%i MIDI devices available)"), midiOutGetNumDevs()));
-                    return;
-                }
-                m_bOutOpen = true;
             }
             
-            stopNoteTimer = new StopNoteTimer();
-            
-            return;
+            if (port == -1 or not m_output.open(m_devices[port]))
+            {
+                wxMessageBox( _("Failed to initialize MIDI out device") );
+            }
         }
         
         // called when app closes
         virtual void freeMidiPlayer()
         {
-            if (m_bOutOpen)
-            {
-                ::midiOutClose( m_hOutMidiDevice );
-                m_bOutOpen=false;
-            }
-            
-            if (stopNoteTimer != NULL)
-            {
-                delete stopNoteTimer;
-                stopNoteTimer = NULL;
-            }
-            
+            playing = false; // if playing, the thread will exit by itself
+            m_output.close();
         }
         
         // play/stop a single preview note (no sequencing is to be done, only direct output)
         virtual void playNote(int noteNum, int volume, int duration, int channel, int instrument)
         {
-            if (not m_bOutOpen) return;
-            
-            DWORD dwMsg;
-            
-            if (lastPlayedNote != -1)
-            {
-                stopNote();
-            }
-            
-            dwMsg = MAKEMIDISHORTMSG(MIDI_PROGRAM_CHANGE, channel, instrument, 0);
-            ::midiOutShortMsg(m_hOutMidiDevice, dwMsg);
-            
-            dwMsg = MAKEMIDISHORTMSG(MIDI_NOTE_ON, channel, noteNum, volume);
-            ::midiOutShortMsg(m_hOutMidiDevice, dwMsg);
-            
-            ASSERT(stopNoteTimer != NULL);
-            stopNoteTimer->start(duration);
-            lastPlayedNote = noteNum;
-            lastChannel = channel;
+            m_output.playNote(noteNum, volume, duration, channel, instrument);
         }
         
         virtual void stopNote()
         {
-            if (not m_bOutOpen) return;
-            
-            DWORD dwMsg;
-            
-            // 0 velocity turns note off
-            dwMsg = MAKEMIDISHORTMSG(MIDI_NOTE_ON, lastChannel, lastPlayedNote, 0);
-            ::midiOutShortMsg(m_hOutMidiDevice, dwMsg);
-            
-            lastPlayedNote = -1;
+            m_output.stopNote();
         }
         
         // ----------------------------------------------------------------------
@@ -453,48 +263,28 @@ namespace AriaMaestosa
         // if you're going to use the generic sequencer/timer, implement those to send events to native API
         virtual void seq_note_on(const int note, const int volume, const int channel)
         {
-            DWORD dwMsg;
-            
-            dwMsg = MAKEMIDISHORTMSG(MIDI_NOTE_ON, channel, note, volume);
-            ::midiOutShortMsg(m_hOutMidiDevice, dwMsg);
+            m_output.noteOn(note, volume, channel);
         }
         
         
         virtual void seq_note_off(const int note, const int channel)
         {
-            DWORD dwMsg;
-            
-            // 0 velocity turns note off
-            dwMsg = MAKEMIDISHORTMSG(MIDI_NOTE_ON, channel, note, 0);
-            ::midiOutShortMsg(m_hOutMidiDevice, dwMsg);
+            m_output.noteOff(note, channel);
         }
         
         virtual void seq_prog_change(const int instrument, const int channel)
         {
-            DWORD dwMsg;
-            
-            dwMsg = MAKEMIDISHORTMSG(MIDI_PROGRAM_CHANGE, channel, instrument, 0);
-            ::midiOutShortMsg(m_hOutMidiDevice, dwMsg);
+            m_output.programChange(instrument, channel);
         }
         
         virtual void seq_controlchange(const int controller, const int value, const int channel)
         {
-            DWORD dwMsg;
-            
-            dwMsg = MAKEMIDISHORTMSG(MIDI_CONTROL_CHANGE, channel, controller, value);
-            ::midiOutShortMsg(m_hOutMidiDevice, dwMsg);
+            m_output.controlChange(controller, value, channel);
         }
         
         virtual void seq_pitch_bend(const int value, const int channel)
         {
-            DWORD dwMsg;
-            
-            int adjustedValue = value + 8192;            
-            int c1 = (adjustedValue & 0x7F);
-            int c2 = ((adjustedValue >> 7) & 0x7F);
-            
-            dwMsg = MAKEMIDISHORTMSG(MIDI_PITCH_WHEEL, channel, c1, c2);
-            ::midiOutShortMsg(m_hOutMidiDevice, dwMsg);
+            m_output.pitchBend(value, channel);
         }
         
         // called repeatedly by the generic sequencer to tell
@@ -508,7 +298,7 @@ namespace AriaMaestosa
             {
                 // song done
                 playing = false;
-                cleanup_after_playback();
+                m_output.reset();
             }
         }
         
@@ -528,7 +318,7 @@ namespace AriaMaestosa
     
     bool WinMidiManager::play(Sequence* sequence, /*out*/int* startTick, bool selectionOnly)
     {
-        if (not m_bOutOpen) return false;
+        if (not m_output.isOpen()) return false;
         if (playing) return false; // already playing
         playing = true;
         current_tick = 0;
@@ -555,11 +345,11 @@ namespace AriaMaestosa
         songLengthInTicks += sequence->ticksPerQuarterNote();
         
         /*
-         * PATH 2 : Use the generic Aria/jdkmidi sequencer, then native functions below
+         * PATH 2 : Use the generic Aria sequencer, then native functions below
          *          are used and only need to do direct output when called, no native sequencer invovled
          */
         
-        SequencerThread* seqthread = new SequencerThread(selectionOnly, sequence);
+        SequencerThread* seqthread = new SequencerThread(selectionOnly, sequence, m_output);
         seqthread->go(startTick);
         
         // don't touch the current tick here : it is relative to the start tick, was reset to 0 above,

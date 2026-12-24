@@ -657,8 +657,8 @@ msgstr "Ergonis Software und %s für die Entwicklung von EasyBeat,\n\teiner gro�
 
 #. I18N: - in about dialog
 #: Src/Dialogs/AboutDialog.cpp:66
-msgid "J.D. Koftinoff Software for the jdksmidi library"
-msgstr "J.D. Koftinoff Software für die jdksmidi-Bibliothek"
+msgid "Craig Stuart Sapp for the midifile library"
+msgstr "Craig Stuart Sapp für die midifile-Bibliothek"
 
 #. I18N: - in about dialog
 #: Src/Dialogs/AboutDialog.cpp:68

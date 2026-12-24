@@ -23,69 +23,154 @@
 #include "Midi/Sequence.h"
 #include "Midi/Track.h"
 #include "PreferencesData.h"
+#include "UnitTest.h"
+#include "UnitTestUtils.h"
 
-#include "jdksmidi/world.h"
-#include "jdksmidi/track.h"
-#include "jdksmidi/multitrack.h"
-#include "jdksmidi/filereadmultitrack.h"
-#include "jdksmidi/fileread.h"
-#include "jdksmidi/fileshow.h"
-#include "jdksmidi/filewritemultitrack.h"
+#include "MidiFile.h"
 
 #include <cmath>
+#include <sstream>
 #include <string>
+#include <wx/ffile.h>
+#include <wx/filename.h>
 #include <wx/intl.h>
+#include <wx/log.h>
 
-class AriaMIDIFileReadMultiTrack : public jdksmidi::MIDIFileReadMultiTrack
+using namespace AriaMaestosa;
+
+// ----------------------------------------------------------------------------------------------------------
+
+/** @brief Read a big-endian number */
+static unsigned int readNumber(const std::string& data, const size_t from, const int byteCount)
 {
-public:
+    unsigned int out = 0;
+    for (int n=0; n<byteCount; n++) out = (out << 8) | (unsigned char)data[from + n];
+    return out;
+}
 
-    AriaMIDIFileReadMultiTrack(jdksmidi::MIDIMultiTrack* mlttrk) : MIDIFileReadMultiTrack(mlttrk)
+// ----------------------------------------------------------------------------------------------------------
+
+/**
+  * @brief Parse the contents of a midi file
+  *
+  * smf::MidiFile::read is strict and gives up on many slightly incorrect files that can be found in the wild
+  * (it also refuses type 2 files). So here we split the file into tracks, and let the midifile library parse
+  * each track as if it were a complete file. This way, the following are accepted :
+  *  - data before the header (e.g. RIFF/RMID files) and headers that are longer than usual
+  *  - type 0 files with many tracks, and type 2 files (all tracks are then considered to be simultaneous)
+  *  - unknown chunks between tracks
+  *  - tracks that lack an "end of track" event, or that contain garbage after it
+  *
+  * @param[out] out must be a newly created object
+  * @return false if the file could not be parsed
+  */
+static bool parseMidiData(const std::string& data, /*out*/smf::MidiFile& out)
+{
+    const size_t header = data.find("MThd");
+    if (header == std::string::npos or data.size() - header < 14)
     {
+        std::cerr << "[MidiFileReader] ERROR: no midi header found" << std::endl;
+        return false;
     }
     
-    virtual void mf_error(const char* err)
-    {
-        printf("[jdksmidi] ERROR: %s\n", err);
-    }
-};
-
-bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std::set<wxString>& warnings)
-{
-    Sequence* sequence = gseq->getModel();
+    const size_t headerLength = readNumber(data, header + 4, 4);
+    const int trackAmount     = readNumber(data, header + 10, 2);
+    const std::string timeDivision = data.substr(header + 12, 2);
     
-    OwnerPtr<Sequence::Import> import(sequence->startImport());
+    if (headerLength < 6 or headerLength > data.size() - header - 8 or
+        trackAmount < 1 or readNumber(timeDivision, 0, 2) == 0)
+    {
+        std::cerr << "[MidiFileReader] ERROR: invalid midi header" << std::endl;
+        return false;
+    }
+    
+    size_t pos = header + 8 + headerLength;
+    int trackID = 0;
+    while (trackID < trackAmount)
+    {
+        if (data.size() - pos < 8)
+        {
+            std::cerr << "[MidiFileReader] ERROR: file ends before track " << trackID << std::endl;
+            return false;
+        }
+        
+        const std::string chunkType = data.substr(pos, 4);
+        const size_t chunkLength = readNumber(data, pos + 4, 4);
+        pos += 8;
+        
+        if (chunkLength > data.size() - pos)
+        {
+            std::cerr << "[MidiFileReader] ERROR: file ends within track " << trackID << std::endl;
+            return false;
+        }
+        
+        if (chunkType == "MTrk")
+        {
+            if (trackID > 0) out.addTrack(); // a new smf::MidiFile already contains one track
+            
+            if (chunkLength > 0)
+            {
+                // The length of the track is ignored by smf::MidiFile
+                std::string file("MThd\0\0\0\6\0\0\0\1", 12);
+                file += timeDivision;
+                file += std::string("MTrk\0\0\0\0", 8);
+                file.append(data, pos, chunkLength);
+                // This will be ignored if the track already contains an "end of track" event
+                file += std::string("\0\xFF\x2F\0", 4);
+                
+                std::istringstream stream(file);
+                smf::MidiFile track;
+                if (not track.readSmf(stream))
+                {
+                    std::cerr << "[MidiFileReader] ERROR: could not parse track " << trackID << std::endl;
+                    return false;
+                }
+                
+                for (int n=0; n<track[0].size(); n++) out.addEvent(trackID, track[0][n]);
+                out.setTicksPerQuarterNote(track.getTicksPerQuarterNote());
+            }
+            trackID++;
+        }
+        pos += chunkLength;
+    }
+    
+    return true;
+}
 
-    // the stream used to read the input file
-#ifdef WIN32
-    jdksmidi::MIDIFileReadStreamFile rs( (const wchar_t*)filepath.wc_str() );
-#else
-    jdksmidi::MIDIFileReadStreamFile rs( filepath.mb_str() );
-#endif
+// ----------------------------------------------------------------------------------------------------------
 
-    // the object which will hold all the tracks
-    jdksmidi::MIDIMultiTrack jdksequence;
+/**
+  * @brief Load a midi file into a sequence
+  * @param import must remain alive until the amount of measures of the sequence was adapted to lastEventTick
+  * @param[out] lastEventTick last event tick for whole song, to find its duration
+  */
+static bool importMidiFile(Sequence* sequence, Sequence::Import& import, const wxString& filepath,
+                           std::set<wxString>& warnings, /*out*/int& lastEventTick)
+{
+    lastEventTick = 0;
+    
+    // Don't let smf::MidiFile open the file, it does not support unicode paths on Windows
+    std::string data;
+    {
+        wxLogNull noLog; // the caller reports errors
+        wxFFile file(filepath, wxT("rb"));
+        if (file.IsOpened())
+        {
+            char buffer[4096];
+            size_t count;
+            while ((count = file.Read(buffer, sizeof(buffer))) > 0) data.append(buffer, count);
+        }
+    }
 
-    // the object which loads the tracks into the tracks object
-    AriaMIDIFileReadMultiTrack track_loader( &jdksequence );
-
-    // the object which parses the midifile and gives it to the multitrack loader
-    jdksmidi::MIDIFileRead reader( &rs, &track_loader );
-
-    // load the midifile into the multitrack object
-    if (not reader.Parse())
+    smf::MidiFile midiFile;
+    if (not parseMidiData(data, midiFile))
     {
         std::cerr << "[MidiFileReader] ERROR: could not parse midi file" << std::endl;
         return false;
     }
 
-    jdksmidi::MIDITrack* track;
-    jdksmidi::MIDITimedBigMessage* event;
-
     sequence->setChannelManagementType(CHANNEL_MANUAL);
     
-    int lastEventTick = 0; // last event tick for whole song, to find its duration
-
     // Flooding the console can slow down imports a lot so avoid printing the same error message repeatedly
     std::set<int> error_message_choker_note;
     std::set<int> error_message_choker_evt;
@@ -94,21 +179,20 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
     {
         ScopedMeasureITransaction tr(sequence->getMeasureData()->startImportTransaction());
         
-        const int resolution = jdksequence.GetClksPerBeat();
+        const int resolution = midiFile.getTicksPerQuarterNote();
         sequence->setTicksPerQuarterNote(resolution);
 
         const int drum_note_duration = resolution/32+1;
 
         bool firstTempoEvent = true;
 
-        const int trackAmount = jdksequence.GetNumTracks();
+        const int trackAmount = midiFile.getNumTracks();
 
         // check for empty tracks
         int real_track_amount = 0;
         for (int trackID=0; trackID<trackAmount; trackID++)
         {
-            if (jdksequence.GetTrack( trackID )->GetNumEvents() == 0){} // empty track...
-            else real_track_amount++;
+            if (midiFile[trackID].size() > 0) real_track_amount++;
         }
 
         sequence->prepareEmptyTracksForLoading(real_track_amount /*16*/);
@@ -117,7 +201,7 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
         int realTrackID=-1;
         for (int trackID=0; trackID<trackAmount; trackID++)
         {
-            track = jdksequence.GetTrack( trackID );
+            const smf::MidiEventList& track = midiFile[trackID];
 
             // FIXME: to get reasonable performance, I have no choice but to kill the progress indicator,
             // wxYield pauses for way too long??
@@ -137,7 +221,7 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
 
             wxString trackName =  wxT("");
 
-            const int eventAmount = track->GetNumEvents();
+            const int eventAmount = track.size();
 
             int programChanges = 0;
             
@@ -154,17 +238,20 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
             for (int eventID=0; eventID<eventAmount; eventID++)
             {
 
-                event = track->GetEvent( eventID );
+                const smf::MidiEvent& event = track[eventID];
 
-                const int tick = event->GetTime();
+                const int tick = event.tick;
 
                 if (tick < lastEventTick_inTrack) need_reorder = true;
                 else                              lastEventTick_inTrack = tick;
 
-                const int channel = event->GetChannel();
+                const int channel = event.getChannelNibble();
+                
+                // i.e. neither a meta event nor a system message
+                const bool isChannelEvent = (event.getCommandNibble() != 0xF0);
                 if (channel != last_channel and last_channel != -1)
                 {
-                    if (event->IsNoteOn())
+                    if (event.getCommandNibble() == 0x90)
                     {
                         if (error_message_choker_note.find(channel*100 + last_channel) == error_message_choker_note.end())
                         {
@@ -177,9 +264,8 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
                         //ariaTrack->setChannel(channel);
                         //last_channel = channel;
                     }
-                    else if (not event->IsMetaEvent() and not event->IsAllNotesOff() and
-                             not event->IsTextEvent() and not event->IsTempo() and
-                             not event->IsSystemMessage() and not event->IsSystemExclusive())
+                    else if (isChannelEvent and
+                             not (event.isController() and event.getControllerNumber() >= 123 /* all notes off */))
                     {
                         if (error_message_choker_evt.find(channel*100 + last_channel) == error_message_choker_evt.end())
                         {
@@ -191,20 +277,18 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
                     }
                 }
 
-                if (last_channel == -1 and not event->IsMetaEvent() and
-                   not event->IsTextEvent() and not event->IsTempo() and
-                   not event->IsSystemMessage() and not event->IsSystemExclusive())
+                if (last_channel == -1 and isChannelEvent)
                 {
                     ariaTrack->setChannel(channel); // its first iteration
                     last_channel = channel;
                 }
 
                 // ----------------------------------- note on -------------------------------------
-                if (event->IsNoteOn() and event->GetVelocity() > 0)
+                if (event.isNoteOn())
                 {
 
-                    const int note = ((channel == 9) ? event->GetNote() : 131 - event->GetNote());
-                    const int volume = event->GetVelocity();
+                    const int note = ((channel == 9) ? event.getKeyNumber() : 131 - event.getKeyNumber());
+                    const int volume = event.getVelocity();
 
                     ariaTrack->addNote_import(note,
                                              tick,
@@ -214,10 +298,10 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
                     continue;
                 }
                 // ----------------------------------- note off -------------------------------------
-                else if (event->IsNoteOff() or (event->IsNoteOn() and event->GetVelocity() == 0))
+                else if (event.isNoteOff()) // includes note on events with a velocity of 0
                 {
                     if (channel == 9) continue; // drum notes have no durations so dont care about this event
-                    const int note = (131 - event->GetNote());
+                    const int note = (131 - event.getKeyNumber());
                     
                     // a note off event was found, find to which note on event it corresponds
                     // (start iterating from the end, because since events are in order it will probably be found near the end)
@@ -244,10 +328,10 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
                     continue;
                 }
                 // ----------------------------------- control change -------------------------------------
-                else if ( event->IsControlChange() )
+                else if ( event.isController() )
                 {
-                    const int controllerID = event->GetController();
-                    const int value = 127 - event->GetControllerValue();
+                    const int controllerID = event.getControllerNumber();
+                    const int value = 127 - event.getControllerValue();
 
                     if (controllerID == 0) // MSB for bank select, not supported
                     {
@@ -315,10 +399,10 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
                     continue;
                 }
                 // ----------------------------------- pitch bend -------------------------------------
-                else if ( event->IsPitchBend() )
+                else if ( event.isPitchbend() )
                 {
 
-                    int pitchBendVal = event->GetBenderValue();
+                    int pitchBendVal = getPitchBendValue(event);
                     float value = ControllerEvent::fromPitchBendValue(pitchBendVal);
                     //int value = (int)round( (pitchBendVal+8064.0)*128.0/16128.0 );
                     
@@ -329,14 +413,14 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
                     continue;
                 }
                 // ----------------------------------- program chnage -------------------------------------
-                else if ( event->IsProgramChange() )
+                else if ( event.isPatchChange() )
                 {
-                    const int instrument = event->GetPGValue();
+                    const int instrument = event.getP1();
 
                     programChanges++;
                     if (programChanges > 1)
                     {
-                        ariaTrack->addControlEvent_import(tick, event->GetPGValue(), PSEUDO_CONTROLLER_INSTRUMENT_CHANGE);
+                        ariaTrack->addControlEvent_import(tick, event.getP1(), PSEUDO_CONTROLLER_INSTRUMENT_CHANGE);
                     }
                     else
                     {
@@ -357,10 +441,10 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
                     continue;
                 }
                 // ----------------------------------- tempo -------------------------------------
-                else if ( event->IsTempo() )
+                else if ( event.isTempo() and event.size() >= 6 )
                 {
 
-                    const float tempo = event->GetTempo32()/32.0f;
+                    const float tempo = getTempo32(event)/32.0f;
 
                     if (firstTempoEvent)
                     {
@@ -370,7 +454,7 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
                     }
                     else
                     {
-                        import->addTempoEvent(
+                        import.addTempoEvent(
                                               new ControllerEvent(PSEUDO_CONTROLLER_TEMPO,
                                                                   tick,
                                                                   convertBPMToTempoBend(tempo)
@@ -380,12 +464,12 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
                     }
                     // ----------------------------------- time key/sig and beat marker -------------------------------------
                 }
-                else if ( event->IsTimeSig() )
+                else if ( event.isTimeSignature() and event.size() >= 5 and event[4] <= 7 )
                 {
-                    tr->addTimeSigChange( tick, (int)event->GetTimeSigNumerator(), (int)event->GetTimeSigDenominator() );
+                    tr->addTimeSigChange( tick, event[3], 1 << event[4] /* stored as a power of 2 */ );
                     continue;
                 }
-                else if ( event->IsKeySig() )
+                else if ( event.isKeySignature() and event.size() >= 5 )
                 {
                     /*
                      This meta event is used to specify the key (number of sharps or flats) and scale (major or minor) of a sequence.
@@ -393,7 +477,7 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
                      A value of 0 for the scale specifies a major key and a value of 1 specifies a minor key.
                      source: http://www.sonicspot.com/guide/midifiles.html
                      */
-                    int amount = (int)event->GetKeySigSharpFlats();
+                    int amount = (signed char)event[3];
 
                     for (int trackn=0; trackn<real_track_amount; trackn++)
                     {
@@ -413,125 +497,35 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
                     // FIXME - does midi allow a different key for each track?
 
                 }
-                /*
-                else if ( event->IsBeatMarker() )
-                {
-                    //std::cout << "Beat marker: " << (int)event->GetByte1() << " " << (int)event->GetByte2() << " " << (int)event->GetByte3() << ", type=" << (int)event->GetType() << std::endl;
-                }
-                 */
                 // ----------------------------------- track name / text events -------------------------------------
-                else  if ( event->IsTextEvent() )
+                else if ( event.isTrackName() )
                 {
-
-                    // sequence/track name
-                    if ((int)event->GetByte1() == 3)
+                    trackName = fromCString(event.getMetaContent().c_str());
+                    continue;
+                }
+                else if ( event.isCopyright() )
+                {
+                    sequence->setCopyright( fromCString(event.getMetaContent().c_str()) );
+                    continue;
+                }
+                else if ( event.isLyricText() )
+                {
+                    const std::string text = event.getMetaContent();
+                    
+                    if (strlen(text.c_str()) > 0)
                     {
-
-                        const int length = event->GetSysEx()->GetLength(); // get name length
-                        char name[length+1];
-                        name[length] = 0; // make zero-terminated
-
-                        char* buf = (char*) event->GetSysEx()->GetBuf();
-                        for (int n=0; n<length; n++) name[n] = buf[n];
-
-                        //std::cout << "s/t name: " << name << std::endl;
-
-                        trackName = fromCString(name);
-                        //if (trackName.Length() == 0) trackName = _("Untitled");
-                        continue;
-                    }
-                    else if ((int)event->GetByte1() == 2) // copyright
-                    {
-
-                        const int length = event->GetSysEx()->GetLength(); // get copyright length
-                        char copyright[length+1];
-                        copyright[length] = 0; // make zero-terminated
-
-                        char* buf = (char*) event->GetSysEx()->GetBuf();
-                        for (int n=0; n<length; n++) copyright[n] = buf[n];
-
-                        sequence->setCopyright( fromCString(copyright) );
-                        continue;
-                    }
-                    /*
-                    else if ((int)event->GetByte1() == 4) // instrument name
-                    {
-                        const char* text = (char*) event->GetSysEx()->GetBuf();
-                        std::cout << "instrument name : " << text << " (ignored)"<< std::endl;
-                    }
-                    */
-                    else if ((int)event->GetByte1() == 5) // lyrics
-                    {
-                        const char* text = (char*) event->GetSysEx()->GetBuf();
-                        
-                        if (strlen(text) > 0)
+                        wxString s(text.c_str(), wxConvUTF8, text.size());
+                        if (s.size() == 0)
                         {
-                            wxString s(text, wxConvUTF8, event->GetSysEx()->GetLength());
-                            if (s.size() == 0)
-                            {
-                                fprintf(stderr, "[MidiFileReader] WARNING: error converting lyrics (wrong encoding?)\n");
-                            }
-                            else
-                            {
-                                sequence->addTextEvent_import(tick, s, PSEUDO_CONTROLLER_LYRICS);
-                            }
+                            fprintf(stderr, "[MidiFileReader] WARNING: error converting lyrics (wrong encoding?)\n");
+                        }
+                        else
+                        {
+                            sequence->addTextEvent_import(tick, s, PSEUDO_CONTROLLER_LYRICS);
                         }
                     }
-                    /*
-                    else if ((int)event->GetByte1() == 1) // comments
-                    {
-                        const char* text = (char*) event->GetSysEx()->GetBuf();
-                        std::cout << "comment : " << text << " (ignored)"<< std::endl;
-                    }
-                    else
-                    {
-                        const char* text = (char*) event->GetSysEx()->GetBuf();
-                        std::cout << "Unknown text=" << text << ", channel="<< channel << ", byte1=" << (int)event->GetByte1() << std::endl;
-                    }*/
-
-
                 }
-                //else{ std::cout << "ignored event" << std::endl; }
-
-                /*
-                else if ( event->IsSystemMessage() )
-                {
-                    std::cout << "System Message: " << (int)event->GetByte1() << " " << (int)event->GetByte2() << " " << (int)event->GetByte3() << " " << (int)event->GetType() << std::endl;
-                }
-                else if ( event->IsSysEx() )
-                {
-                    std::cout << "Sysex: " << (int)event->GetByte1() << " " << (int)event->GetByte2() << " " << (int)event->GetByte3() << " " << (int)event->GetType() << std::endl;
-                }
-                else if ( event->IsMetaEvent() )
-                {
-                    std::cout << "Meta Event: " << (int)event->GetByte1() << " " << (int)event->GetByte2() << " " << (int)event->GetByte3() << ", type= " << (int)event->GetType();
-
-                    if ((int)event->GetByte1() == 0) std::cout << "---> sequence number" << std::endl;
-                    if ((int)event->GetByte1() == 1) std::cout << "---> text" << std::endl;
-                    if ((int)event->GetByte1() == 2) std::cout << "---> copyright" << std::endl;
-                    if ((int)event->GetByte1() == 3) std::cout << "---> track name" << std::endl;
-                    if ((int)event->GetByte1() == 4) std::cout << "---> instrument name" << std::endl;
-                    if ((int)event->GetByte1() == 5) std::cout << "---> lyrics name" << std::endl;
-                    if ((int)event->GetByte1() == 6) std::cout << "---> marker" << std::endl;
-                    if ((int)event->GetByte1() == 7) std::cout << "---> cue point" << std::endl;
-
-                    if ((int)event->GetByte1() == 32) std::cout << "---> prefix" << std::endl;
-
-                    if ((int)event->GetByte1() == 47) std::cout << "---> end of track" << std::endl;
-
-                    if ((int)event->GetByte1() == 81) std::cout << "---> tempo" << std::endl;
-
-                    if ((int)event->GetByte1() == 84) std::cout << "---> SMPTE" << std::endl;
-                    if ((int)event->GetByte1() == 88) std::cout << "---> Time signature" << std::endl;
-
-                    if ((int)event->GetByte1() == 240) std::cout << "---> Sys Ex" << std::endl;
-
-                }
-                else
-                {
-                    std::cout << "Unknown --> " << (char)event->GetByte1() << " " << (char)event->GetByte2() << " " << (char)event->GetByte3() << std::endl;
-                }
-    */
+                // Other events are ignored
             }//next event
 
             //std::cout << "name is " << toCString(trackName) << "  last_channel=" << last_channel << " trackID=" << trackID << std::endl;
@@ -665,22 +659,37 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
         if (one_track_one_channel) sequence->setChannelManagementType(CHANNEL_AUTO);
     } // end measure data transaction
 
-    // set song length
+    return true;
+}
+
+/** @brief Set the length of an imported song, given its last event */
+static void setSongLength(Sequence* sequence, const int lastEventTick)
+{
     MeasureData* md = sequence->getMeasureData();
     int measureAmount_i = md->measureAtTick(lastEventTick);
     
     std::cout << "[loadMidiFile] song length = " << measureAmount_i << " measures, last_event_tick="
               << lastEventTick << ", beat length = " << sequence->ticksPerQuarterNote() << std::endl;
 
-    gseq->setZoom(100);
-
     if (measureAmount_i < 1) measureAmount_i = 1;
 
-    {
-        ScopedMeasureTransaction tr(md->startTransaction());
-        tr->setMeasureAmount( measureAmount_i );
-    }
+    ScopedMeasureTransaction tr(md->startTransaction());
+    tr->setMeasureAmount( measureAmount_i );
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std::set<wxString>& warnings)
+{
+    Sequence* sequence = gseq->getModel();
     
+    OwnerPtr<Sequence::Import> import(sequence->startImport());
+    
+    int lastEventTick;
+    if (not importMidiFile(sequence, *import, filepath, warnings, lastEventTick)) return false;
+    
+    gseq->setZoom(100);
+    setSongLength(sequence, lastEventTick);
     gseq->setZoom(100);
 
     sequence->clearUndoStack();
@@ -688,3 +697,194 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
     return true;
 }
 
+// ----------------------------------------------------------------------------------------------------------
+
+namespace TestMidiFileReader
+{
+    using namespace AriaMaestosa;
+    
+    const std::string END_OF_TRACK("\0\xFF\x2F\0", 4);
+    
+    /** One quarter note (note 60, velocity 100) at tick 0, given 96 ticks per quarter note. Uses running status. */
+    const std::string NOTE("\0\x90\x3C\x64\x60\x3C\0", 7);
+    
+    std::string number(const unsigned int value, const int byteCount)
+    {
+        std::string out;
+        for (int n=byteCount - 1; n>=0; n--) out += (char)((value >> (n*8)) & 0xFF);
+        return out;
+    }
+    std::string chunk(const std::string& type, const std::string& data)
+    {
+        return type + number(data.size(), 4) + data;
+    }
+    std::string header(const int type, const int trackAmount)
+    {
+        return chunk("MThd", number(type, 2) + number(trackAmount, 2) + number(96, 2));
+    }
+    
+    /** Check that data can be parsed, and that its last track contains NOTE */
+    void checkParses(const std::string& data, const int expectedTrackAmount)
+    {
+        smf::MidiFile file;
+        require(parseMidiData(data, file), "the file is accepted");
+        require_e(file.getNumTracks(), ==, expectedTrackAmount, "all tracks are read");
+        require_e(file.getTicksPerQuarterNote(), ==, 96, "the resolution is read");
+        
+        const smf::MidiEventList& track = file[expectedTrackAmount - 1];
+        require_e(track.size(), ==, 3, "all events are read");
+        require(track[0].isNoteOn(), "note on is read");
+        require_e(track[0].tick, ==, 0, "note on is at the right time");
+        require_e(track[0].getKeyNumber(), ==, 60, "note has the right pitch");
+        require(track[1].isNoteOff(), "note off is read");
+        require_e(track[1].tick, ==, 96, "note off is at the right time");
+        require(track[2].isEndOfTrack(), "track is terminated");
+    }
+    
+    bool parses(const std::string& data)
+    {
+        smf::MidiFile file;
+        return parseMidiData(data, file);
+    }
+
+    UNIT_TEST( TestParseTolerance )
+    {
+        const std::string track = chunk("MTrk", NOTE + END_OF_TRACK);
+        
+        checkParses(header(0, 1) + track, 1);
+        checkParses(header(1, 2) + track + track, 2);
+        checkParses(header(0, 2) + track + track, 2);
+        checkParses(header(2, 2) + track + track, 2);
+        checkParses("RIFF....RMIDdata...." + header(1, 1) + track, 1);
+        checkParses(chunk("MThd", number(1, 2) + number(1, 2) + number(96, 2) + "xx") + track, 1);
+        checkParses(header(1, 2) + track + chunk("XFIH", "abcd") + track, 2);
+        checkParses(header(1, 1) + chunk("MTrk", NOTE), 1);
+        checkParses(header(1, 2) + chunk("MTrk", NOTE + END_OF_TRACK + "garbage") + track, 2);
+        checkParses(header(1, 2) + chunk("MTrk", "") + track, 2);
+        checkParses(header(1, 1) + track + "garbage", 1);
+    }
+
+    UNIT_TEST( TestParseInvalid )
+    {
+        const std::string track = chunk("MTrk", NOTE + END_OF_TRACK);
+        const std::string file = header(1, 1) + track;
+        
+        require(not parses(""), "an empty file is refused");
+        require(not parses("this is not a midi file"), "random data is refused");
+        require(not parses(header(1, 0)), "a file without tracks is refused");
+        require(not parses(header(1, 2) + track), "a file with missing tracks is refused");
+        for (unsigned int n=0; n<file.size(); n++)
+        {
+            require(not parses(file.substr(0, n)), "a truncated file is refused");
+        }
+    }
+
+    /** Export a sequence to a midi file, import it back, and check nothing was lost */
+    UNIT_TEST( TestExportThenImport )
+    {
+        OwnerPtr<Sequence> seq(new Sequence(NULL, NULL, NULL, NULL, false));
+        TestSequenceProvider provider(seq);
+        AriaMaestosa::setCurrentSequenceProvider(&provider);
+        
+        const wxString songName  = wxString::FromUTF8("Chanson d'\xC3\xA9t\xC3\xA9");
+        const wxString trackName = wxString::FromUTF8("Fl\xC3\xBBte");
+        const wxString lyrics    = wxString::FromUTF8("\xE3\x81\x82");
+        const int beat = seq->ticksPerQuarterNote();
+        
+        {
+            OwnerPtr<Sequence::Import> import(seq->startImport());
+            seq->addTrack();
+            seq->setChannelManagementType(CHANNEL_MANUAL);
+            seq->setInternalName(songName);
+            seq->setCopyright(wxT("(c) me"));
+            seq->setTempo(110);
+            seq->setDefaultKeySymbolAmount(3);
+            seq->setDefaultKeyType(KEY_TYPE_FLATS);
+            import->addTempoEvent(new ControllerEvent(PSEUDO_CONTROLLER_TEMPO, beat*2, convertBPMToTempoBend(87)));
+            seq->addTextEvent_import(beat, lyrics, PSEUDO_CONTROLLER_LYRICS);
+            
+            Track* t = seq->getTrack(0);
+            t->setName(trackName);
+            t->setChannel(4);
+            t->setInstrument(73);
+            t->addNote_import(71, 0,    beat,   100);
+            t->addNote_import(74, beat, beat*3, 64);
+            // Make the song much longer than the default amount of measures
+            t->addNote_import(75, beat*4*99, beat*4*99 + beat, 64);
+            t->addControlEvent_import(beat,   27, 10);
+            t->addControlEvent_import(beat*2, ControllerEvent::fromPitchBendValue(-2000), PSEUDO_CONTROLLER_PITCH_BEND);
+            t->reorderNoteOffVector();
+            setSongLength(seq, beat*4*100);
+        }
+        
+        const wxString path = wxFileName::CreateTempFileName(wxT("aria_utest"));
+        const bool exported = exportMidiFile(seq, path);
+        
+        OwnerPtr<Sequence> copy(new Sequence(NULL, NULL, NULL, NULL, false));
+        TestSequenceProvider copyProvider(copy);
+        AriaMaestosa::setCurrentSequenceProvider(&copyProvider);
+        std::set<wxString> warnings;
+        int lastEventTick = -1;
+        bool imported;
+        {
+            OwnerPtr<Sequence::Import> import(copy->startImport());
+            imported = importMidiFile(copy, *import, path, warnings, lastEventTick);
+            if (imported) setSongLength(copy, lastEventTick);
+        }
+        wxRemoveFile(path);
+        
+        require(exported, "export succeeds");
+        require(imported, "import succeeds");
+        require_e(warnings.size(), ==, 0, "there are no warnings");
+        require_e(copy->getMeasureData()->getMeasureAmount(), ==, 100, "song length is kept");
+        require_e(copy->ticksPerQuarterNote(), ==, beat, "resolution is kept");
+        require_e(copy->getTempo(), ==, 110, "tempo is kept");
+        require(copy->getInternalName() == songName, "song name is kept");
+        require(copy->getCopyright() == wxT("(c) me"), "copyright is kept");
+        require_e(copy->getDefaultKeySymbolAmount(), ==, 3, "key is kept");
+        require_e(copy->getDefaultKeyType(), ==, KEY_TYPE_FLATS, "key type is kept");
+        require_e(copy->getTempoEventAmount(), ==, 1, "tempo events are kept");
+        require_e(copy->getTempoEvent(0)->getTick(), ==, beat*2, "tempo event tick is kept");
+        require_e((int)round(convertTempoBendToBPM(copy->getTempoEvent(0)->getValue())), ==, 87, "tempo event is kept");
+        require_e(copy->getTextEvents().size(), ==, 1, "lyrics are kept");
+        require(copy->getTextEvents()[0].getText().getModel()->getValue() == lyrics, "lyrics are kept");
+        
+        require_e(copy->getTrackAmount(), ==, 1, "there is one track that contains notes");
+        Track* t = copy->getTrack(0);
+        require(t->getName() == trackName, "track name is kept");
+        require_e(t->getChannel(), ==, 4, "channel is kept");
+        require_e(t->getInstrument(), ==, 73, "instrument is kept");
+        require_e(t->getNoteAmount(), ==, 3, "notes are kept");
+        require_e(t->getNotePitchID(1), ==, 74, "pitch is kept");
+        require_e(t->getNoteStartInMidiTicks(1), ==, beat, "note start is kept");
+        require_e(t->getNoteEndInMidiTicks(1), ==, beat*3, "note end is kept");
+        require_e(t->getNoteVolume(1), ==, 64, "note volume is kept");
+        
+        const ControllerEvent* pan = t->getControllerEventAt(beat, 10);
+        require(pan != NULL, "control changes are kept");
+        require_e(pan->getValue(), ==, 27, "control change value is kept");
+        
+        const ControllerEvent* bend = t->getControllerEventAt(beat*2, PSEUDO_CONTROLLER_PITCH_BEND);
+        require(bend != NULL, "pitch bends are kept");
+        require(abs(bend->getPitchBendValue() + 2000) <= 1, "pitch bend value is kept");
+    }
+
+    UNIT_TEST( TestExportEmptySong )
+    {
+        OwnerPtr<Sequence> seq(new Sequence(NULL, NULL, NULL, NULL, false));
+        TestSequenceProvider provider(seq);
+        AriaMaestosa::setCurrentSequenceProvider(&provider);
+        seq->addTrack();
+        
+        const wxString path = wxFileName::CreateTempFileName(wxT("aria_utest"));
+        const bool exported = exportMidiFile(seq, path);
+        wxRemoveFile(path);
+        require(not exported, "there is nothing to export");
+        
+        char* data = NULL;
+        int length = -1, songLength = -1, startTick = -1;
+        allocAsMidiBytes(seq, false, &songLength, &startTick, &data, &length, true);
+        require(data == NULL, "there is no data");
+        require_e(length, ==, 0, "there is no data");
+    }
+}

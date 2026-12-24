@@ -26,7 +26,6 @@
 #include "AriaCore.h"
 #include "Dialogs/WaitWindow.h"
 #include "GUI/MainFrame.h"
-#include "IO/MidiToMemoryStream.h"
 #include "IO/IOUtils.h"
 #include "Midi/CommonMidiUtils.h"
 #include "Midi/MeasureData.h"
@@ -35,23 +34,14 @@
 #include "Midi/Players/Mac/OutputBase.h"
 #include "Midi/Players/Mac/QuickTimeExport.h"
 #include "Midi/Players/PlatformMidiManager.h"
+#include "Midi/Players/MidiFileSequencer.h"
+#include "Midi/Players/RtMidiOutput.h"
 #include "Midi/Players/Sequencer.h"
 #include "Midi/Sequence.h"
 #include "Midi/Track.h"
 #include "PreferencesData.h"
 
-#include "jdksmidi/world.h"
-#include "jdksmidi/track.h"
-#include "jdksmidi/multitrack.h"
-#include "jdksmidi/filereadmultitrack.h"
-#include "jdksmidi/fileread.h"
-#include "jdksmidi/fileshow.h"
-#include "jdksmidi/filewritemultitrack.h"
-#include "jdksmidi/msg.h"
-#include "jdksmidi/sysex.h"
-#include "jdksmidi/sequencer.h"
-#include "jdksmidi/driver.h"
-#include "jdksmidi/process.h"
+#include "MidiFile.h"
 
 #include <wx/msgdlg.h>
 
@@ -193,8 +183,8 @@ namespace AriaMaestosa
       */
     class SequencerThread : public wxThread
     {
-        jdksmidi::MIDIMultiTrack* jdkmidiseq;
-        jdksmidi::MIDISequencer* jdksequencer;
+        smf::MidiFile* m_midi_file;
+        MidiFileSequencer* m_file_sequencer;
         int songLengthInTicks;
         bool m_selection_only;
         int m_start_tick;
@@ -205,29 +195,25 @@ namespace AriaMaestosa
         SequencerThread(Sequence* seq, const bool selectionOnly)
         {
             m_sequence = seq;
-            jdkmidiseq = NULL;
-            jdksequencer = NULL;
+            m_midi_file = NULL;
+            m_file_sequencer = NULL;
             m_selection_only = selectionOnly;
         }
         ~SequencerThread()
         {
-            if (jdksequencer != NULL) delete jdksequencer;
-            if (jdkmidiseq != NULL) delete jdkmidiseq;
+            if (m_file_sequencer != NULL) delete m_file_sequencer;
+            if (m_midi_file != NULL) delete m_midi_file;
         }
         
         void prepareSequencer()
         {
-            jdkmidiseq = new jdksmidi::MIDIMultiTrack();
+            m_midi_file = new smf::MidiFile();
             songLengthInTicks = -1;
-            int trackAmount = -1;
             m_start_tick = 0;
-            makeJDKMidiSequence(m_sequence, *jdkmidiseq, m_selection_only, &songLengthInTicks,
-                                &m_start_tick, &trackAmount, true /* for playback */);
+            makeMidiSequence(m_sequence, *m_midi_file, m_selection_only, &songLengthInTicks,
+                             &m_start_tick, true /* for playback */);
             
-            //std::cout << "trackAmount=" << trackAmount << " start_tick=" << m_start_tick<<
-            //        " songLengthInTicks=" << songLengthInTicks << std::endl;
-            
-            jdksequencer = new jdksmidi::MIDISequencer(jdkmidiseq);
+            m_file_sequencer = new MidiFileSequencer(*m_midi_file);
             
             // these are relative to the start tick
             g_current_tick = 0;
@@ -255,7 +241,7 @@ namespace AriaMaestosa
         ExitCode Entry()
         {
             AriaSequenceTimer timer(m_sequence);
-            timer.run(jdksequencer, songLengthInTicks);
+            timer.run(m_file_sequencer, songLengthInTicks);
             
             //must_stop = true;
             cleanup_after_playback();
@@ -342,12 +328,12 @@ namespace AriaMaestosa
         
         virtual wxArrayString getOutputChoices()
         {
-            const std::vector<CoreMidiOutput::Destination>& destinations = CoreMidiOutput::getDestinations();
+            const wxArrayString destinations = RtMidiOutput::getPortNames();
             wxArrayString out;
             out.Add(_("OSX Software Synthesizer"));
             for (unsigned int n=0; n<destinations.size(); n++)
             {
-                out.Add(wxString(destinations[n].m_name.c_str(), wxConvUTF8));
+                out.Add(destinations[n]);
             }
             return out;
         }

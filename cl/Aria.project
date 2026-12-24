@@ -74,16 +74,18 @@
         <File Name="../Src/Midi/Players/Mac/MacPlayerInterface.cpp"/>
       </VirtualDirectory>
       <VirtualDirectory Name="Alsa">
-        <File Name="../Src/Midi/Players/Alsa/AlsaPort.cpp"/>
-        <File Name="../Src/Midi/Players/Alsa/AlsaNotePlayer.cpp"/>
-        <File Name="../Src/Midi/Players/Alsa/AlsaNotePlayer.h"/>
-        <File Name="../Src/Midi/Players/Alsa/AlsaPort.h"/>
+        <File Name="../Src/Midi/Players/Alsa/FluidSynthLauncher.cpp"/>
+        <File Name="../Src/Midi/Players/Alsa/FluidSynthLauncher.h"/>
         <File Name="../Src/Midi/Players/Alsa/AlsaPlayer.cpp"/>
       </VirtualDirectory>
       <VirtualDirectory Name="Win">
         <File Name="../Src/Midi/Players/Win/WinPlayer.cpp"/>
       </VirtualDirectory>
       <File Name="../Src/Midi/Players/NullDevice.cpp"/>
+      <File Name="../Src/Midi/Players/MidiFileSequencer.h"/>
+      <File Name="../Src/Midi/Players/MidiFileSequencer.cpp"/>
+      <File Name="../Src/Midi/Players/RtMidiOutput.h"/>
+      <File Name="../Src/Midi/Players/RtMidiOutput.cpp"/>
       <File Name="../Src/Midi/Players/Sequencer.h"/>
       <File Name="../Src/Midi/Players/Sequencer.cpp"/>
       <File Name="../Src/Midi/Players/PlatformMidiManager.cpp"/>
@@ -221,9 +223,7 @@
     <File Name="../Src/Actions/DeleteControllerEvent.h"/>
   </VirtualDirectory>
   <VirtualDirectory Name="IO">
-    <File Name="../Src/IO/MidiToMemoryStream.h"/>
     <File Name="../Src/IO/IOUtils.h"/>
-    <File Name="../Src/IO/MidiToMemoryStream.cpp"/>
     <File Name="../Src/IO/IOUtils.cpp"/>
     <File Name="../Src/IO/AriaFileWriter.h"/>
     <File Name="../Src/IO/MidiFileReader.h"/>
@@ -342,66 +342,17 @@
   </VirtualDirectory>
   <Dependencies Name="linux_debug"/>
   <Dependencies Name="linux_release"/>
-  <VirtualDirectory Name="libjdkmdi">
-    <File Name="../libjdkmidi/include/jdksmidi/advancedsequencer.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/driver.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/driverdump.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/driverwin32.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/edittrack.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/file.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/fileread.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/filereadmultitrack.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/fileshow.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/filewrite.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/filewritemultitrack.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/keysig.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/manager.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/matrix.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/midi.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/msg.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/multitrack.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/parser.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/process.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/queue.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/sequencer.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/showcontrol.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/showcontrolhandler.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/smpte.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/song.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/sysex.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/tempo.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/tick.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/track.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/utils.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/world.h"/>
-    <File Name="../libjdkmidi/src/jdksmidi_advancedsequencer.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_driver.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_driverdump.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_edittrack.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_file.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_fileread.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_filereadmultitrack.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_fileshow.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_filewrite.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_filewritemultitrack.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_keysig.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_manager.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_matrix.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_midi.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_msg.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_multitrack.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_parser.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_process.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_queue.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_sequencer.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_showcontrol.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_showcontrolhandler.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_smpte.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_sysex.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_tempo.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_tick.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_track.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_utils.cpp"/>
+  <VirtualDirectory Name="midifile">
+    <File Name="../midifile/include/Binasc.h"/>
+    <File Name="../midifile/include/MidiEvent.h"/>
+    <File Name="../midifile/include/MidiEventList.h"/>
+    <File Name="../midifile/include/MidiFile.h"/>
+    <File Name="../midifile/include/MidiMessage.h"/>
+    <File Name="../midifile/src/Binasc.cpp"/>
+    <File Name="../midifile/src/MidiEvent.cpp"/>
+    <File Name="../midifile/src/MidiEventList.cpp"/>
+    <File Name="../midifile/src/MidiFile.cpp"/>
+    <File Name="../midifile/src/MidiMessage.cpp"/>
   </VirtualDirectory>
   <Settings Type="Executable">
     <GlobalSettings>
@@ -416,7 +367,7 @@
     <Configuration Name="linux_debug" CompilerType="gnu g++" DebuggerType="GNU gdb debugger" Type="Executable" BuildCmpWithGlobalSettings="append" BuildLnkWithGlobalSettings="append" BuildResWithGlobalSettings="append">
       <Compiler Options="-g;-Wall;-O0;$(shell wx-config --cxxflags --unicode=yes --debug=yes);$(shell pkg-config --cflags glib-2.0)" C_Options="-g;-O0" Assembler="" Required="yes" PreCompiledHeader="" PCHInCommandLine="no" PCHFlags="" PCHFlagsPolicy="0">
         <IncludePath Value="&quot;../Src&quot;"/>
-        <IncludePath Value="&quot;../libjdkmidi/include&quot;"/>
+        <IncludePath Value="&quot;../midifile/include&quot;"/>
         <IncludePath Value="&quot;../rtmidi&quot;"/>
         <IncludePath Value="&quot;..&quot;"/>
         <Preprocessor Value="_ALSA"/>
@@ -466,7 +417,7 @@
     <Configuration Name="linux_release" CompilerType="gnu g++" DebuggerType="GNU gdb debugger" Type="Executable" BuildCmpWithGlobalSettings="append" BuildLnkWithGlobalSettings="append" BuildResWithGlobalSettings="append">
       <Compiler Options="-O2;-Wall;$(shell wx-config --cxxflags --unicode=yes --debug=no);$(shell pkg-config --cflags glib-2.0)" C_Options="-O2;-Wall;$(shell wx-config --cxxflags --unicode=yes --debug=no)" Assembler="" Required="yes" PreCompiledHeader="" PCHInCommandLine="no" PCHFlags="" PCHFlagsPolicy="0">
         <IncludePath Value="&quot;../Src&quot;"/>
-        <IncludePath Value="&quot;../libjdkmidi/include&quot;"/>
+        <IncludePath Value="&quot;../midifile/include&quot;"/>
         <IncludePath Value="&quot;../rtmidi&quot;"/>
         <IncludePath Value="&quot;..&quot;"/>
         <Preprocessor Value="_ALSA"/>
@@ -514,7 +465,7 @@
     <Configuration Name="windows_debug" CompilerType="gnu g++" DebuggerType="GNU gdb debugger" Type="Executable" BuildCmpWithGlobalSettings="append" BuildLnkWithGlobalSettings="append" BuildResWithGlobalSettings="append">
       <Compiler Options="-g;-Wall;-O0;$(shell wx-config --cxxflags --unicode=yes --debug=yes);$(shell pkg-config --cflags glib-2.0)" C_Options="-g;-O0" Assembler="" Required="yes" PreCompiledHeader="" PCHInCommandLine="no" PCHFlags="" PCHFlagsPolicy="0">
         <IncludePath Value="&quot;../Src&quot;"/>
-        <IncludePath Value="&quot;../libjdkmidi/include&quot;"/>
+        <IncludePath Value="&quot;../midifile/include&quot;"/>
         <IncludePath Value="&quot;../rtmidi&quot;"/>
         <IncludePath Value="&quot;..&quot;"/>
         <Preprocessor Value="_ALSA"/>
@@ -564,7 +515,7 @@
     <Configuration Name="windows_release" CompilerType="gnu g++" DebuggerType="GNU gdb debugger" Type="Executable" BuildCmpWithGlobalSettings="append" BuildLnkWithGlobalSettings="append" BuildResWithGlobalSettings="append">
       <Compiler Options="-O2;-Wall;$(shell wx-config --cxxflags --unicode=yes --debug=no);$(shell pkg-config --cflags glib-2.0)" C_Options="-O2;-Wall;$(shell wx-config --cxxflags --unicode=yes --debug=no)" Assembler="" Required="yes" PreCompiledHeader="" PCHInCommandLine="no" PCHFlags="" PCHFlagsPolicy="0">
         <IncludePath Value="&quot;../Src&quot;"/>
-        <IncludePath Value="&quot;../libjdkmidi/include&quot;"/>
+        <IncludePath Value="&quot;../midifile/include&quot;"/>
         <IncludePath Value="&quot;../rtmidi&quot;"/>
         <IncludePath Value="&quot;..&quot;"/>
         <Preprocessor Value="_ALSA"/>

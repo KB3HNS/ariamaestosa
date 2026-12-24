@@ -653,8 +653,8 @@ msgstr "아리아에 영감을 준 훌륭한 프로그램인 EasyBeat를 제작�
 
 #. I18N: - in about dialog
 #: Src/Dialogs/AboutDialog.cpp:66
-msgid "J.D. Koftinoff Software for the jdksmidi library"
-msgstr "jdksmidi 라이브러리의 J.D. Koftinoff Software"
+msgid "Craig Stuart Sapp for the midifile library"
+msgstr "midifile 라이브러리의 Craig Stuart Sapp"
 
 #. I18N: - in about dialog
 #: Src/Dialogs/AboutDialog.cpp:68

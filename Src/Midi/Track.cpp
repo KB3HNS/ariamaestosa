@@ -37,8 +37,7 @@
 
 #include <iostream>
 
-#include "jdksmidi/world.h"
-#include "jdksmidi/track.h"
+#include "MidiFile.h"
 
 #include <wx/intl.h>
 #include <wx/utils.h>
@@ -1428,7 +1427,8 @@ ControllerEvent* Track::getControllerEventAt(int tick, int idController)
 
 // ----------------------------------------------------------------------------------------------------------
 
-int Track::addMidiEvents(jdksmidi::MIDITrack* midiTrack,
+int Track::addMidiEvents(smf::MidiFile& midiFile,
+                         int midiTrackID,
                          int channel,
                          int firstMeasure,
                          bool selectionOnly,
@@ -1487,7 +1487,6 @@ int Track::addMidiEvents(jdksmidi::MIDITrack* midiTrack,
 
         if (firstNoteStartTick == -1) return -1; // error, no note was found.
         if (selectedNoteAmount == 0)  return -1; // error, no note was found.
-
     }
     else
     {
@@ -1496,128 +1495,19 @@ int Track::addMidiEvents(jdksmidi::MIDITrack* midiTrack,
     }
 
     // set bank
-    {
-        jdksmidi::MIDITimedBigMessage m;
-
-        m.SetTime( 0 );
-        m.SetControlChange( channel, 0, 0 );
-
-        if (not midiTrack->PutEvent( m ))
-        {
-            std::cerr << "Error adding event" << std::endl;
-            ASSERT(false);
-        }
-
-        m.SetTime( 0 );
-        m.SetControlChange( channel, 32, 0 );
-
-        if (not midiTrack->PutEvent( m ))
-        {
-            std::cout << "Error adding event" << std::endl;
-            ASSERT(false);
-        }
-    }
+    midiFile.addController(midiTrackID, 0, channel, 0, 0);
+    midiFile.addController(midiTrackID, 0, channel, 32, 0);
     
-    // TODO: Set pitch bend range
-    /*
-    {
-        jdksmidi::MIDITimedBigMessage m;
-
-        // Controllers 0x65 + 0x64 : select registered parameter 0 (pitch bend range)
-
-        m.SetTime(0);
-        m.SetControlChange(channel, 0x65, 0);
-
-        if (not midiTrack->PutEvent( m ))
-        {
-            std::cerr << "Error adding event" << std::endl;
-            ASSERT(false);
-        }
-
-        m.SetTime(0);
-        m.SetControlChange(channel, 0x64, 0);
-
-        if (not midiTrack->PutEvent( m ))
-        {
-            std::cout << "Error adding event" << std::endl;
-            ASSERT(false);
-        }
-        
-        // Controllers 0x06 and 0x26 : payload data for registered parameter
-        m.SetTime(0);
-        m.SetControlChange(channel, 0x06, 24); // 24 semi-tones
-        
-        if (not midiTrack->PutEvent( m ))
-        {
-            std::cout << "Error adding event" << std::endl;
-            ASSERT(false);
-        }
-        
-        m.SetTime(0);
-        m.SetControlChange(channel, 0x26, 0);
-        
-        if (not midiTrack->PutEvent( m ))
-        {
-            std::cout << "Error adding event" << std::endl;
-            ASSERT(false);
-        }
-    }*/
+    // TODO: Set pitch bend range (see smf::MidiFile::setPitchBendRange)
 
     // set instrument
-    {
-        jdksmidi::MIDITimedBigMessage m;
-
-        m.SetTime( 0 );
-
-        if (m_editor_mode[DRUM]) m.SetProgramChange( channel, getDrumKit() );
-        else                     m.SetProgramChange( channel, getInstrument() );
-
-        if (not midiTrack->PutEvent( m ))
-        {
-            std::cerr << "Error adding instrument at track beginning!" << std::endl;
-        }
-    }
+    midiFile.addPatchChange(midiTrackID, 0, channel, m_editor_mode[DRUM] ? getDrumKit() : getInstrument());
 
     // set track name
-    {
-
-        jdksmidi::MIDITimedBigMessage m;
-        m.SetText( 3 );
-        m.SetByte1( 3 );
-
-
-        wxString track_name = m_track_name->getValue();
-
-        /* This doesn't work under Linux: no track name seen in MIDI track
-        jdksmidi::MIDISystemExclusive sysex((unsigned char*)(const char*)track_name.mb_str(wxConvUTF8),
-                                           track_name.size()+1, track_name.size()+1, false);
-        */
-        
-        wxCharBuffer nameBuffer = track_name.ToUTF8();
-        int len = strlen(nameBuffer.data());
-        jdksmidi::MIDISystemExclusive sysex((unsigned char*)nameBuffer.data(), len, len, false);
-        m.CopySysEx( &sysex );
-        m.SetTime( 0 );
-        if (not midiTrack->PutEvent( m ))
-        {
-            std::cout << "Error adding event" << std::endl;
-            ASSERT(FALSE);
-        }
-    }
+    midiFile.addTrackName(midiTrackID, 0, (const char*)m_track_name->getValue().ToUTF8());
 
     // set maximum volume
-    {
-        jdksmidi::MIDITimedBigMessage m;
-
-        m.SetTime( 0 );
-        m.SetControlChange( channel, 7, SCHAR_MAX);
-
-        if (not midiTrack->PutEvent( m ))
-        {
-            std::cerr << "Error adding event" << std::endl;
-            ASSERT(false);
-        }
-    }
+    midiFile.addController(midiTrackID, 0, channel, 7, SCHAR_MAX);
 
     // ----------------------------------- add events in order --------------------------
     /*
@@ -1692,8 +1582,6 @@ int Track::addMidiEvents(jdksmidi::MIDITrack* midiTrack,
                                            have_tick_control, tick_control,
                                            have_tick_on, tick_on );
         
-        jdksmidi::MIDITimedBigMessage m;
-
         //  ------------------------ add note on event ------------------------
         if (activeMin == 2)
         {
@@ -1701,27 +1589,21 @@ int Track::addMidiEvents(jdksmidi::MIDITrack* midiTrack,
             if (time >= 0 and (time + firstNoteStartTick) <= lastTickInSong)
             {
                 ASSERT_E(time, >=, debug_curr_time); debug_curr_time = time;
-                m.SetTime( time );
                 if (DEBUG_NOTE_ORDER) printf("[DEBUG_NOTE_ORDER] %i (note on)\n", time);
                 
                 if (m_editor_mode[DRUM])
                 {
-                    m.SetNoteOn(channel, m_notes[note_on_id].getPitchID(), computeNoteVolume(note_on_id));
+                    midiFile.addNoteOn(midiTrackID, time, channel, m_notes[note_on_id].getPitchID(), computeNoteVolume(note_on_id));
                 }
                 else
                 {
-                    m.SetNoteOn(channel, 131-m_notes[note_on_id].getPitchID(), computeNoteVolume(note_on_id));
+                    midiFile.addNoteOn(midiTrackID, time, channel, 131-m_notes[note_on_id].getPitchID(), computeNoteVolume(note_on_id));
                 }
 
                 // find track end
                 if (m_notes[note_on_id].getEndTick() > last_event_tick)
                 {
                     last_event_tick = m_notes[note_on_id].getEndTick();
-                }
-
-                if (not midiTrack->PutEvent( m ))
-                {
-                    std::cerr << "Error adding midi event!" << std::endl;
                 }
             }
 
@@ -1735,25 +1617,19 @@ int Track::addMidiEvents(jdksmidi::MIDITrack* midiTrack,
             if (time >= 0 and (time + firstNoteStartTick) <= lastTickInSong)
             {
                 ASSERT_E(time, >=, debug_curr_time); debug_curr_time = time;
-                m.SetTime( time );
                 if (DEBUG_NOTE_ORDER) printf("[DEBUG_NOTE_ORDER] %i (note off)\n", time);
                 
                 if (m_editor_mode[DRUM])
                 {
-                    m.SetNoteOff( channel, m_note_off[note_off_id].getPitchID(), 0 );
+                    midiFile.addNoteOff(midiTrackID, time, channel, m_note_off[note_off_id].getPitchID(), 0);
                 }
                 else
                 {
-                    m.SetNoteOff( channel, 131 - m_note_off[note_off_id].getPitchID(), 0 );
+                    midiFile.addNoteOff(midiTrackID, time, channel, 131 - m_note_off[note_off_id].getPitchID(), 0);
                 }
 
                 // find track end
                 if (time > last_event_tick) last_event_tick = time;
-
-                if (not midiTrack->PutEvent( m ))
-                {
-                    std::cerr << "Error adding midi event!" << std::endl;
-                }
             }
             note_off_id++;
         }
@@ -1827,16 +1703,16 @@ int Track::addMidiEvents(jdksmidi::MIDITrack* midiTrack,
                 if (doAddControlEvent and (time + firstNoteStartTick) <= lastTickInSong)
                 {
                     ASSERT_E(time, >=, debug_curr_time); debug_curr_time = time;
-                    m.SetTime( time );
  
                     if (DEBUG_NOTE_ORDER) printf("[DEBUG_NOTE_ORDER] %i (pitch bend)\n", time);
  
                     /** In range [-8192, 8191] */
                     const int pitchBendVal = m_control_events[control_evt_id].getPitchBendValue();
 
-                    m.SetPitchBend(channel, pitchBendVal);
-
-                    if (not midiTrack->PutEvent(m)) { std::cout << "Error adding midi event!" << std::endl; }
+                    smf::MidiEvent bend;
+                    bend.tick = time;
+                    bend.makePitchBend(channel, pitchBendVal + 8192);
+                    midiFile.addEvent(midiTrackID, bend);
                 }
                 control_evt_id++;
             }
@@ -1845,15 +1721,9 @@ int Track::addMidiEvents(jdksmidi::MIDITrack* midiTrack,
                 if (doAddControlEvent and (time + firstNoteStartTick) <= lastTickInSong)
                 {
                     ASSERT_E(time, >=, debug_curr_time); debug_curr_time = time;
-                    m.SetTime( time );
-                    m.SetProgramChange(channel, (int)round(m_control_events[control_evt_id].getValue()));
+                    midiFile.addPatchChange(midiTrackID, time, channel, (int)round(m_control_events[control_evt_id].getValue()));
 
                     if (DEBUG_NOTE_ORDER) printf("[DEBUG_NOTE_ORDER] %i (program change)\n", time);
-
-                    if (not midiTrack->PutEvent( m ))
-                    {
-                        std::cerr << "Error adding midi event!" << std::endl;
-                    }
                 }
                 
                 control_evt_id++;
@@ -1863,32 +1733,19 @@ int Track::addMidiEvents(jdksmidi::MIDITrack* midiTrack,
                 if (doAddControlEvent and (time + firstNoteStartTick) <= lastTickInSong)
                 {
                     ASSERT_E(time, >=, debug_curr_time); debug_curr_time = time;
-                    m.SetTime( time );
  
                     if (DEBUG_NOTE_ORDER) printf("[DEBUG_NOTE_ORDER] %i (controller)\n", time);
 
-                    m.SetControlChange(channel,
-                                       0, // MSB
-                                       0);
+                    midiFile.addController(midiTrackID, time, channel,
+                                           0, // MSB
+                                           0);
 
-                    if (not midiTrack->PutEvent( m ))
-                    {
-                        std::cerr << "Error adding midi event!" << std::endl;
-                    }
-                    
-                    m.SetTime( time );
-                    m.SetControlChange(channel,
-                                       32, // for bank select, force writing the LSB
-                                       127 - (int)round(m_control_events[control_evt_id].getValue()) );
-
-                    if (not midiTrack->PutEvent( m ))
-                    {
-                        std::cerr << "Error adding midi event!" << std::endl;
-                    }
+                    midiFile.addController(midiTrackID, time, channel,
+                                           32, // for bank select, force writing the LSB
+                                           127 - (int)round(m_control_events[control_evt_id].getValue()) );
                 }
 
                 control_evt_id++;
-
             }
             // other controller
             else if (controllerID < 128)
@@ -1896,30 +1753,22 @@ int Track::addMidiEvents(jdksmidi::MIDITrack* midiTrack,
                 if (doAddControlEvent and (time + firstNoteStartTick) <= lastTickInSong)
                 {
                     ASSERT_E(time, >=, debug_curr_time); debug_curr_time = time;
-                    m.SetTime( time );
  
                     if (DEBUG_NOTE_ORDER) printf("[DEBUG_NOTE_ORDER] %i (controller)\n", time);
 
                     // FIXME: also write fine values
-                    m.SetControlChange(channel,
-                                       controllerID,
-                                       127 - (int)round(m_control_events[control_evt_id].getValue()) );
-
-                    if (not midiTrack->PutEvent( m ))
-                    {
-                        std::cerr << "Error adding midi event!" << std::endl;
-                    }
+                    midiFile.addController(midiTrackID, time, channel,
+                                           controllerID,
+                                           127 - (int)round(m_control_events[control_evt_id].getValue()) );
                 }
 
                 control_evt_id++;
-
             }//endif (control/pitch-bend)
 			else
 			{
 				// unexported event
 				control_evt_id++;
 			}
-
         }// if (note/note off/control)
 
     }//wend

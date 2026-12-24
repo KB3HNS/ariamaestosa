@@ -16,7 +16,6 @@
 #include "AriaCore.h"
 
 #include "IO/IOUtils.h"
-#include "IO/MidiToMemoryStream.h"
 #include "GUI/GraphicalTrack.h"
 #include "Dialogs/WaitWindow.h"
 #include "Midi/CommonMidiUtils.h"
@@ -27,78 +26,58 @@
 #include "UnitTest.h"
 #include "ptr_vector.h"
 
-#include "jdksmidi/world.h"
-#include "jdksmidi/track.h"
-#include "jdksmidi/multitrack.h"
-#include "jdksmidi/filereadmultitrack.h"
-#include "jdksmidi/fileread.h"
-#include "jdksmidi/fileshow.h"
-#include "jdksmidi/filewritemultitrack.h"
-#include "jdksmidi/msg.h"
-#include "jdksmidi/sysex.h"
+#include "MidiFile.h"
 
+#include <wx/ffile.h>
+#include <wx/filename.h>
 #include <wx/intl.h>
+#include <wx/log.h>
 #include <wx/timer.h>
 #include <wx/msgdlg.h>
 
+#include <cmath>
 #include <iostream>
+#include <sstream>
+#include <string>
 
-
-/*
- void    SetStatus( unsigned char s )    { status=s;        }
- void    SetChannel( unsigned char s )    {status=(unsigned char)((status&0xf0)|s);}
- void    SetType( unsigned char s )        {status=(unsigned char)((status&0x0f)|s);}
- 
- void    SetByte1( unsigned char b )        { byte1=b;        }
- void    SetByte2( unsigned char b )        { byte2=b;        }
- void    SetByte3( unsigned char b )        { byte3=b;        }
- 
- void    SetNote( unsigned char n )         { byte1=n;        }
- void    SetVelocity(unsigned char v)     { byte2=v;        }
- void    SetPGValue(unsigned char v)     { byte1=v;        }
- void    SetController(unsigned char c)     { byte1=c;        }
- void    SetControllerValue(unsigned char v ) { byte2=v;        }
- 
- void    SetBenderValue( short v);
- void    SetMetaType( unsigned char t ) ;
- void    SetMetaValue( unsigned short v );
- void    SetNoteOn( unsigned char chan, unsigned char note, unsigned char vel );
- void    SetNoteOff( unsigned char chan, unsigned char note, unsigned char vel );
- void    SetPolyPressure( unsigned char chan, unsigned char note, unsigned char pres );
- void    SetControlChange( unsigned char chan, unsigned char ctrl, unsigned char val );
- void    SetProgramChange( unsigned char chan, unsigned char val );
- void    SetChannelPressure( unsigned char chan, unsigned char val );
- void    SetPitchBend( unsigned char chan, short val );
- void    SetPitchBend( unsigned char chan, unsigned char low, unsigned char high );
- void    SetSysEx();
- void    SetMTC( unsigned char field, unsigned char v );
- void    SetSongPosition( short pos );
- void    SetSongSelect(unsigned char sng);
- void    SetTuneRequest();
- void    SetMetaEvent( unsigned char type, unsigned char v1, unsigned char v2 );
- void    SetMetaEvent( unsigned char type, unsigned short v );
- void    SetAllNotesOff( unsigned char chan, unsigned char type=C_ALL_NOTES_OFF );
- void    SetLocal( unsigned char chan, unsigned char v );
- void    SetNoOp();
- void    SetTempo32( unsigned short tempo_times_32 );
- void    SetText( unsigned short text_num, unsigned char type=META_GENERIC_TEXT );
- void    SetDataEnd();
- void    SetTimeSig( unsigned char numerator, unsigned char denominator );
- void    SetKeySig( signed char sharp_flats, unsigned char major_minor );
- void    SetBeatMarker();
- 
- 
- */
 
 // Private functions
 namespace AriaMaestosa
 {
     void addTimeSigFromVector(int n, int amount, MeasureData* measureData,
-                              jdksmidi::MIDIMultiTrack& tracks, int substract_ticks);
+                              smf::MidiFile& tracks, int substract_ticks);
     void addTempoEventFromSequenceVector(int n, int amount, Sequence* sequence,
-                                        jdksmidi::MIDIMultiTrack& tracks, int substract_ticks);
+                                        smf::MidiFile& tracks, int substract_ticks);
     void addTextEventFromSequenceVector(int n, Sequence* sequence,
-                                        jdksmidi::MIDIMultiTrack& tracks, int substract_ticks);
+                                        smf::MidiFile& tracks, int substract_ticks);
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+/**
+  * @brief Get the contents of a midi file
+  * @return false on failure
+  */
+static bool writeMidiData(smf::MidiFile& tracks, /*out*/std::string& data)
+{
+    // midifile would write a corrupt file if events were out of order
+    for (int t=0; t<tracks.getNumTracks(); t++)
+    {
+        for (int n=1; n<tracks[t].size(); n++)
+        {
+            if (tracks[t][n].tick < tracks[t][n - 1].tick)
+            {
+                fprintf(stderr, "[writeMidiData] events out of order in track %i : tick %i then %i\n",
+                        t, tracks[t][n - 1].tick, tracks[t][n].tick);
+                return false;
+            }
+        }
+    }
+    
+    std::ostringstream stream;
+    if (not tracks.write(stream)) return false;
+    data = stream.str();
+    return true;
 }
 
 // ----------------------------------------------------------------------------------------------------------
@@ -110,40 +89,36 @@ bool AriaMaestosa::exportMidiFile(Sequence* sequence, wxString filepath)
     const int firstMeasureValue = sequence->getMeasureData()->getFirstMeasure();
     sequence->getMeasureData()->setFirstMeasure(0);
     
-    jdksmidi::MIDIMultiTrack tracks;
-    int length = -1, start = -1, numTracks = -1;
-    makeJDKMidiSequence(sequence, tracks, false, &length, &start, &numTracks, false);
+    smf::MidiFile tracks;
+    int length = -1, start = -1;
+    const bool success = makeMidiSequence(sequence, tracks, false, &length, &start, false);
     
-#ifdef __WXMSW__
-    jdksmidi::MIDIFileWriteStreamFileName file_stream( (const wchar_t*)filepath.wc_str() );
-#else
-    jdksmidi::MIDIFileWriteStreamFileName file_stream( (const char*)filepath.mb_str(wxConvUTF8) );
-#endif
-
-    jdksmidi::MIDIFileWriteMultiTrack writer2(
-                                             &tracks,
-                                             &file_stream
-                                             );
+    sequence->getMeasureData()->setFirstMeasure(firstMeasureValue);
     
-    // write the output file
-    if (not writer2.Write(numTracks, sequence->ticksPerQuarterNote()))
+    std::string data;
+    if (not success or not writeMidiData(tracks, data))
+    {
+        fprintf(stderr, "[exportMidiFile] Error generating midi data\n");
+        return false;
+    }
+    
+    // Don't let smf::MidiFile open the file, it does not support unicode paths on Windows
+    wxLogNull noLog; // the caller reports errors
+    wxFFile file(filepath, wxT("wb"));
+    if (not file.IsOpened() or file.Write(data.data(), data.size()) != data.size() or not file.Close())
     {
         fprintf(stderr, "[exportMidiFile] Error writing midi file\n");
         return false;
     }
     
-    sequence->getMeasureData()->setFirstMeasure(firstMeasureValue);
-    
     return true;
-    
 }
 
 // ----------------------------------------------------------------------------------------------------------
 
 void AriaMaestosa::addTimeSigFromVector(int n, int amount, MeasureData* measureData,
-                                        jdksmidi::MIDIMultiTrack& tracks, int substract_ticks)
+                                        smf::MidiFile& tracks, int substract_ticks)
 {
-    jdksmidi::MIDITimedBigMessage m;
     int measure = measureData->getTimeSig(n).getMeasure();
     if (measure > measureData->getMeasureAmount())
         return; // event is past the end
@@ -156,6 +131,7 @@ void AriaMaestosa::addTimeSigFromVector(int n, int amount, MeasureData* measureD
             n + 1 == amount)
         {
             // we need to consider event because it's the last and will affect future measures
+            tick = 0;
         }
         else
         {
@@ -164,25 +140,14 @@ void AriaMaestosa::addTimeSigFromVector(int n, int amount, MeasureData* measureD
         
     }
     
-    m.SetTime(tick);
-    
-    float denom = (float)log(measureData->getTimeSig(n).getDenom())/(float)log(2);
-    m.SetTimeSig( measureData->getTimeSig(n).getNum(), (int)denom );
-    
-    if (not tracks.GetTrack(0)->PutEvent(m))
-    {
-        std::cerr << "Error adding time sig event" << std::endl;
-        return;
-    }
+    tracks.addTimeSignature(0, tick, measureData->getTimeSig(n).getNum(), measureData->getTimeSig(n).getDenom());
 }
 
 // ----------------------------------------------------------------------------------------------------------
 
 void AriaMaestosa::addTempoEventFromSequenceVector(int n, int amount, Sequence* sequence,
-                                                   jdksmidi::MIDIMultiTrack& tracks, int substract_ticks)
+                                                   smf::MidiFile& tracks, int substract_ticks)
 {
-    jdksmidi::MIDITimedBigMessage m;
-    
     int tempo_time = sequence->getTempoEvent(n)->getTick() - substract_ticks;
     
     if (tempo_time < 0)
@@ -198,59 +163,25 @@ void AriaMaestosa::addTempoEventFromSequenceVector(int n, int amount, Sequence* 
         
     }
         
-    m.SetTime( tempo_time );
-    // tempo is stored as bpm * 32, giving 1/32 bpm resolution
-    double tempo = convertTempoBendToBPM(sequence->getTempoEvent(n)->getValue()) * 32.0;
-    m.SetTempo32(tempo);
-    
-    if (not tracks.GetTrack(0)->PutEvent( m ))
-    {
-        std::cerr << "Error adding tempo event" << std::endl;
-        return;
-    }
+    // use a 1/32 bpm resolution
+    const double tempo = convertTempoBendToBPM(sequence->getTempoEvent(n)->getValue());
+    tracks.addTempo(0, tempo_time, floor(tempo * 32.0) / 32.0);
 }
 
 // ----------------------------------------------------------------------------------------------------------
 
 void AriaMaestosa::addTextEventFromSequenceVector(int n, Sequence* sequence,
-                                                  jdksmidi::MIDIMultiTrack& tracks, int substract_ticks)
+                                                  smf::MidiFile& tracks, int substract_ticks)
 {
-    jdksmidi::MIDITimedBigMessage m;
-    
     const TextEvent* evt = sequence->getTextEvents().getConst(n);
     
-    m.SetTime( evt->getTick() );
-    
-    char type;
-    
-    if (evt->getController() == PSEUDO_CONTROLLER_LYRICS)
-    {
-        type = jdksmidi::META_LYRIC_TEXT;
-    }
-    else
+    if (evt->getController() != PSEUDO_CONTROLLER_LYRICS)
     {
         fprintf(stderr, "WARNING: Unknown text event type : %i\n", evt->getController());
         return;
     }
     
-    m.SetText( evt->getText().getModel()->getValue().size(), type);
-    
-    wxCharBuffer buffer = evt->getText().getModel()->getValue().ToUTF8();
-    
-    jdksmidi::MIDISystemExclusive* sysex = new jdksmidi::MIDISystemExclusive();
-    for (const char* c = buffer.data(); *c != 0; c++)
-    {
-        sysex->PutByte(*c);
-        //m.GetSysEx()->PutByte(*c);
-    }
-    m.CopySysEx(sysex);
-    delete sysex;
-    
-    if (not tracks.GetTrack(0)->PutEvent( m ))
-    {
-        std::cerr << "Error adding text event" << std::endl;
-        return;
-    }
+    tracks.addLyric(0, evt->getTick(), (const char*)evt->getText().getModel()->getValue().ToUTF8());
 }
 
 using namespace AriaMaestosa;
@@ -374,9 +305,8 @@ UNIT_TEST( MergeTest )
 
 // ----------------------------------------------------------------------------------------------------------
 
-bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTrack& tracks, bool selectionOnly,
-                                       /*out*/int* songLengthInTicks, /*out*/int* startTick,
-                                       /*out*/ int* numTracks, bool playing)
+bool AriaMaestosa::makeMidiSequence(Sequence* sequence, /*out*/smf::MidiFile& tracks, bool selectionOnly,
+                                    /*out*/int* songLengthInTicks, /*out*/int* startTick, bool playing)
 {
     int trackLength = -1;
     int channel     = 0;
@@ -384,7 +314,10 @@ bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTr
     int substract_ticks;
     const bool addMetronome = (sequence->playWithMetronome() and playing);
     
-    tracks.SetClksPerBeat( sequence->ticksPerQuarterNote() );
+    // a new smf::MidiFile already contains one track; we use it for tempo, time signatures, etc.
+    ASSERT_E(tracks.getNumTracks(), ==, 1);
+    tracks.addTracks(sequence->getTrackAmount() + (addMetronome ? 1 : 0));
+    tracks.setTicksPerQuarterNote( sequence->ticksPerQuarterNote() );
     
     MeasureData* md = sequence->getMeasureData();
     
@@ -395,7 +328,8 @@ bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTr
     if (selectionOnly)
     {
         //  ---- add events to tracks
-        trackLength = sequence->getCurrentTrack()->addMidiEvents(tracks.GetTrack(sequence->getCurrentTrackID() + 1),
+        trackLength = sequence->getCurrentTrack()->addMidiEvents(tracks,
+                                                                 sequence->getCurrentTrackID() + 1,
                                                                  channel,
                                                                  md->getFirstMeasure(),
                                                                  true,
@@ -428,25 +362,9 @@ bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTr
             
             int trackFirstNote = -1;
             
-            if (n+1 < tracks.GetNumTracks())
-            {
-                trackLength = sequence->getTrack(n)->addMidiEvents(tracks.GetTrack(n+1), (drum_track ? 9 : channel),
-                                                                   md->getFirstMeasure(), false,
-                                                                   trackFirstNote );
-            }
-            else
-            {
-                if (not tooManyChannelsMessageShown)
-                {
-                    if (WaitWindow::isShown()) WaitWindow::hide();
-                    wxMessageBox(_("WARNING: this song has too many\nchannels, expect unpredictable output"));
-                    std::cout << "WARNING: this song has too many channels, expect unpredictable output" << std::endl;
-                    tooManyChannelsMessageShown = true;
-                }
-                trackLength = sequence->getTrack(n)->addMidiEvents(tracks.GetTrack(1), (drum_track ? 9 : channel),
-                                                                   md->getFirstMeasure(), false,
-                                                                   trackFirstNote );
-            }
+            trackLength = sequence->getTrack(n)->addMidiEvents(tracks, n+1, (drum_track ? 9 : channel),
+                                                               md->getFirstMeasure(), false,
+                                                               trackFirstNote );
             
             if ((trackFirstNote<(*startTick) and trackFirstNote != -1) or (*startTick) == -1)
             {
@@ -486,29 +404,15 @@ bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTr
     
     
     if (*songLengthInTicks < 1) return false; // nothing to play at all (empty song - play nothing)
-    *numTracks = sequence->getTrackAmount()+1;
     
     // ---- default tempo
     
-    {
-        jdksmidi::MIDITimedBigMessage m;
-        m.SetTime( 0 );
-        m.SetTempo32( sequence->getTempo() * 32 ); // tempo stored as bpm * 32, giving 1/32 bpm resolution
-        
-        if (not tracks.GetTrack(0)->PutEvent( m ))
-        {
-            std::cerr << "Error adding tempo event" << std::endl;
-            return false;
-        }
-    }
+    tracks.addTempo(0, 0, sequence->getTempo());
     
     // ----- default key signature
     {
-        jdksmidi::MIDITimedBigMessage m;
         int amount;
         KeyType keyType;
-        
-        m.SetTime(0);
         
         keyType = sequence->getDefaultKeyType();
         amount = 0;
@@ -523,15 +427,8 @@ bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTr
         }
             
         // TODO : handle mode (major or minor)
-        m.SetKeySig(amount,0);
-   
-        if (not tracks.GetTrack(0)->PutEvent( m ))
-        {
-            std::cerr << "Error adding key signature event" << std::endl;
-            return false;
-        }
+        tracks.addKeySignature(0, 0, amount, 0);
     }
-        
     
     if (not playing)
     {
@@ -539,45 +436,13 @@ bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTr
         // copyright
         if (not sequence->getCopyright().IsEmpty())
         {
-            jdksmidi::MIDITimedBigMessage m;
-            
-            m.SetText( 2 );
-            m.SetByte1( 2 );
-            
-            wxCharBuffer copyrightBuffer = sequence->getCopyright().ToUTF8();
-            int len = strlen(copyrightBuffer.data());
-            jdksmidi::MIDISystemExclusive sysex((unsigned char*)copyrightBuffer.data(), len, len, false);
-            
-            m.CopySysEx( &sysex );
-            m.SetTime( 0 );
-            
-            if (not tracks.GetTrack(0)->PutEvent( m ))
-            {
-                std::cerr << "Error adding copyright sysex event" << std::endl;
-                return false;
-            }
+            tracks.addCopyright(0, 0, (const char*)sequence->getCopyright().ToUTF8());
         }
         
         // song name
         if (not sequence->getInternalName().IsEmpty())
         {
-            
-            jdksmidi::MIDITimedBigMessage m;
-            m.SetText( 3 );
-            m.SetByte1( 3 );
-            
-            wxCharBuffer nameBuffer = sequence->getInternalName().ToUTF8();
-            int len = strlen(nameBuffer.data());
-            jdksmidi::MIDISystemExclusive sysex((unsigned char*)nameBuffer.data(), len, len, false);
-            
-            m.CopySysEx( &sysex );
-            m.SetTime( 0 );
-            
-            if (not tracks.GetTrack(0)->PutEvent( m ))
-            {
-                std::cerr << "Error adding songname sysex event" << std::endl;
-                return false;
-            }
+            tracks.addTrackName(0, 0, (const char*)sequence->getInternalName().ToUTF8());
         }
         
     }// end if not playing
@@ -595,12 +460,12 @@ bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTr
             int i;
             int m_count;
             MeasureData* m_md;
-            jdksmidi::MIDIMultiTrack& m_tracks;
+            smf::MidiFile& m_tracks;
             int m_substract_ticks;
             
         public:
             
-            TimeSigSource(MeasureData* pmd, jdksmidi::MIDIMultiTrack& ptracks, int psubstract_ticks) : m_tracks(ptracks)
+            TimeSigSource(MeasureData* pmd, smf::MidiFile& ptracks, int psubstract_ticks) : m_tracks(ptracks)
             {
                 i = 0;
                 m_count = pmd->getTimeSigAmount();
@@ -629,12 +494,12 @@ bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTr
             int i;
             int m_count;
             Sequence* m_seq;
-            jdksmidi::MIDIMultiTrack& m_tracks;
+            smf::MidiFile& m_tracks;
             int m_substract_ticks;
             
         public:
             
-            TempoEvtSource(Sequence* seq, jdksmidi::MIDIMultiTrack& ptracks, int psubstract_ticks) : m_tracks(ptracks)
+            TempoEvtSource(Sequence* seq, smf::MidiFile& ptracks, int psubstract_ticks) : m_tracks(ptracks)
             {
                 i = 0;
                 m_count = seq->getTempoEventAmount();
@@ -663,12 +528,12 @@ bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTr
             int i;
             int m_count;
             Sequence* m_seq;
-            jdksmidi::MIDIMultiTrack& m_tracks;
+            smf::MidiFile& m_tracks;
             int m_substract_ticks;
             
         public:
             
-            TextEvtSource(Sequence* seq, jdksmidi::MIDIMultiTrack& ptracks, int psubstract_ticks) : m_tracks(ptracks)
+            TextEvtSource(Sequence* seq, smf::MidiFile& ptracks, int psubstract_ticks) : m_tracks(ptracks)
             {
                 i = 0;
                 m_count = seq->getTextEvents().size();
@@ -720,72 +585,11 @@ bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTr
     {
         *songLengthInTicks += past_end_time;
         
-        jdksmidi::MIDITimedBigMessage m;
-        m.SetTime( *songLengthInTicks );
-        m.SetControlChange(0, 127, 0);
-        
         const int count = sequence->getTrackAmount();
         for (int n=0; n<count; n++)
         {
-            if (n+1 < tracks.GetNumTracks())
-            {
-                if (not tracks.GetTrack(n+1)->PutEvent( m ))
-                {
-                    std::cerr << "Error adding dummy end midi event!" << std::endl;
-                }
-            }
-            else
-            {
-                std::cerr << "Too many tracks, expect unpredictable output" << std::endl;
-
-                if (not tracks.GetTrack(1)->PutEvent( m ))
-                {
-                    std::cerr << "Error adding dummy end midi event!" << std::endl;
-                }
-            }
-        }//next
-
-
-        // DEBUG
-        /*
-        for (int t=0; t<count; t++)
-        {
-            printf("============ Track %i\n", t);
-            for (int e = 0; e < tracks.GetTrack(t+1)->GetNumEvents(); e++)
-            {
-                jdksmidi::MIDITimedBigMessage msg;
-                tracks.GetTrack(t+1)->GetEvent(e, &msg);
-                
-                const char* evtType;
-                if (msg.IsNoteOn())
-                    evtType = "on";
-                else if (msg.IsNoteOff())
-                    evtType = "off";
-                else if (msg.IsControlChange())
-                    evtType = "control change";
-                else if (msg.IsProgramChange())
-                    evtType = "program change";
-                else if (msg.IsChannelPressure())
-                    evtType = "chan pressure";
-                else if (msg.IsPitchBend())
-                    evtType = "pitch bend";
-                else if (msg.IsSystemMessage())
-                    evtType = "sys msg";
-                else if (msg.IsTextEvent())
-                    evtType = "text";
-                else if (msg.IsAllNotesOff())
-                    evtType = "all notes off";
-                else if (msg.IsTempo())
-                    evtType = "tempo";
-                else if (msg.IsTimeSig())
-                    evtType = "time sig";
-                else
-                    evtType = "other";
-                
-                printf("Evt (%s) at %i\n", evtType, msg.GetTime());
-            }
+            tracks.addController(n+1, *songLengthInTicks, 0, 127, 0);
         }
-        */
     }
     else
     {
@@ -796,18 +600,12 @@ bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTr
         
         if (tick > *songLengthInTicks + 1) // add +1 because we'll do -1 just below
         {
-            jdksmidi::MIDITimedBigMessage m;
-            m.SetTime( tick - 1 ); // -1 to not open a new measure when importing back
-            m.SetControlChange(0, 127, 0);
-            
             const int count = sequence->getTrackAmount();
             for (int n=0; n<count; n++)
             {
-                if (not tracks.GetTrack(n+1)->PutEvent( m ))
-                {
-                    std::cerr << "Error adding dummy end midi event!" << std::endl;
-                }
-            }//next
+                // -1 to not open a new measure when importing back
+                tracks.addController(n+1, tick - 1, 0, 127, 0);
+            }
         }
         
     }
@@ -820,44 +618,12 @@ bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTr
         const int metronomeInstrument = 37; // 31 (stick), 56 (cowbell), 37 (side stick)
         const int metronomeVolume = 127;
         
-        // FIXME: if the user adds lots of tracks, just using the last track here may not be safe.
-        const int metronomeTrackId = sequence->getTrackAmount() + 1; //tracks.GetNumTracks() - 1;
-        jdksmidi::MIDITrack* metronomeTrack = tracks.GetTrack(metronomeTrackId);
+        const int metronomeTrackId = sequence->getTrackAmount() + 1;
         
-        *numTracks = *numTracks + 1;
-        
-        // set track name
-        {
-            jdksmidi::MIDITimedBigMessage m;
-            m.SetText( 3 );
-            m.SetByte1( 3 );
-            
-            jdksmidi::MIDISystemExclusive sysex((unsigned char*)"Metronome",
-                                               strlen("Metronome")+1, strlen("Metronome")+1, false);
-            
-            m.CopySysEx( &sysex );
-            m.SetTime( 0 );
-            
-            if (not metronomeTrack->PutEvent( m ))
-            {
-                std::cout << "Error adding metronome track name event" << std::endl;
-                ASSERT(FALSE);
-            }
-        }
+        tracks.addTrackName(metronomeTrackId, 0, "Metronome");
         
         // set maximum volume
-        {
-            jdksmidi::MIDITimedBigMessage m;
-            
-            m.SetTime( 0 );
-            m.SetControlChange( channel, 7, 127 );
-            
-            if (not metronomeTrack->PutEvent( m ))
-            {
-                std::cerr << "Error adding metronome track volume event" << std::endl;
-                ASSERT(false);
-            }
-        }
+        tracks.addController(metronomeTrackId, 0, channel, 7, 127);
         
         // make sure we start on a beat
         const int shift = (*startTick % beat);
@@ -884,26 +650,12 @@ bool AriaMaestosa::makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTr
                 timeBetweenMetronomeHits = beat;
             }
         
-            jdksmidi::MIDITimedBigMessage m;
-            m.SetTime((int)tick);
-            m.SetNoteOn( 9 /* channel */, metronomeInstrument, metronomeVolume );
-            
-            if (not metronomeTrack->PutEvent( m ))
-            {
-                std::cerr << "Error adding metronome midi event!" << std::endl;
-            }
+            tracks.addNoteOn(metronomeTrackId, (int)tick, 9 /* channel */, metronomeInstrument, metronomeVolume);
             
             //printf("%i vs %i\n", (int)tick, sequence->getMeasureData()->firstTickInMeasure(measure));
             if (sequence->getMeasureData()->firstTickInMeasure(measure) == tick)
             {
-                jdksmidi::MIDITimedBigMessage m2;
-                m2.SetTime((int)tick);
-                m2.SetNoteOn( 9 /* channel */, 81 /* triangle */, metronomeVolume );
-                
-                if (not metronomeTrack->PutEvent(m2))
-                {
-                    std::cerr << "Error adding metronome midi event!" << std::endl;
-                }
+                tracks.addNoteOn(metronomeTrackId, (int)tick, 9 /* channel */, 81 /* triangle */, metronomeVolume);
             }
             
         }
@@ -918,31 +670,38 @@ void AriaMaestosa::allocAsMidiBytes(Sequence* sequence, bool selectionOnly, /*ou
                                     /*out*/int* startTick, /*out*/char** midiSongData, /*out*/int* datalength,
                                     bool playing)
 {
-    int numTracks = -1;
+    *midiSongData = NULL;
+    *datalength = 0;
     
-    jdksmidi::MIDIMultiTrack tracks;
-    
-    makeJDKMidiSequence(sequence, tracks, selectionOnly, songlength, startTick, &numTracks, playing);
-    
-    // create the output stream
-    OwnerPtr<MidiToMemoryStream>  out_stream;
-    out_stream = new MidiToMemoryStream();
-    
-    jdksmidi::MIDIFileWriteMultiTrack writer(
-                                            &tracks,
-                                            out_stream
-                                            );
-    
-    // write the output data
-    if ( !writer.Write( numTracks, sequence->ticksPerQuarterNote() ) )
+    smf::MidiFile tracks;
+    std::string data;
+    if (not makeMidiSequence(sequence, tracks, selectionOnly, songlength, startTick, playing) or
+        not writeMidiData(tracks, data))
     {
-        fprintf( stderr, "[allocAsMidiBytes] Error writing midi file\n");
+        fprintf(stderr, "[allocAsMidiBytes] Error generating midi data\n");
         return;
     }
     
-    (*midiSongData) = (char*)malloc(out_stream->getDataLength());
-    out_stream->storeMidiData( (*midiSongData) );
-    *datalength = out_stream->getDataLength();
+    *midiSongData = (char*)malloc(data.size());
+    memcpy(*midiSongData, data.data(), data.size());
+    *datalength = data.size();
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+int AriaMaestosa::getTempo32(const smf::MidiMessage& tempoEvent)
+{
+    const int microseconds = tempoEvent.getTempoMicroseconds();
+    ASSERT_E(microseconds, >=, 0); // -1 means this is not a tempo event
+    return (int)(0.5 + 32*60*1e6 / (microseconds == 0 ? 1 : microseconds));
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+int AriaMaestosa::getPitchBendValue(const smf::MidiMessage& pitchBendEvent)
+{
+    ASSERT(pitchBendEvent.isPitchbend());
+    return ((pitchBendEvent.getP2() << 7) | pitchBendEvent.getP1()) - 8192;
 }
 
 // ----------------------------------------------------------------------------------------------------------

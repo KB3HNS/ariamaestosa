@@ -22,7 +22,7 @@
 #include <wx/string.h>
 
 // forward
-namespace jdksmidi{ class MIDIMultiTrack; }
+namespace smf { class MidiFile; class MidiMessage; }
 
 namespace AriaMaestosa
 {
@@ -31,22 +31,43 @@ namespace AriaMaestosa
     
     /**
       * @brief used to ease generating midi data
+      * @param[out] midiSongData the contents of a midi file, to be released with free(). NULL on failure.
       * @ingroup midi
       */
     void allocAsMidiBytes(Sequence* sequence, bool selectionOnly, /*out*/int* songlength, /*out*/int* startTick, /*out*/char** midiSongData, /*out*/int* datalength, bool playing);
     
     /**
       * @brief write a midi file
+      * @return whether the file was written. An empty song can't be exported.
       * @ingroup midi
       */
     bool exportMidiFile(Sequence* sequence, wxString filepath);
     
     /**
-      * @brief converts an Aria sequence into a libjdkmidi sequence
+      * @brief converts an Aria sequence into a smf::MidiFile (from the midifile library)
+      * @param[out] tracks must be a newly created object. Tracks are created as needed : track 0 contains the
+      *                    tempo, time signatures, etc., then there is one track for each track of the sequence,
+      *                    then a metronome track if applicable. Events use absolute ticks.
+      * @param playing     whether the events are meant for playback (otherwise, for writing a midi file)
+      * @return            false if there is nothing to play
       * @ingroup midi
       */
-    bool makeJDKMidiSequence(Sequence* sequence, jdksmidi::MIDIMultiTrack& tracks, bool selectionOnly,
-                             /*out*/int* songLengthInTicks, /*out*/int* startTick, /*out*/ int* numTracks, bool playing);
+    bool makeMidiSequence(Sequence* sequence, /*out*/smf::MidiFile& tracks, bool selectionOnly,
+                          /*out*/int* songLengthInTicks, /*out*/int* startTick, bool playing);
+    
+    /**
+      * @return the tempo of a tempo event in BPM times 32, i.e. the tempo rounded to 1/32 BPM.
+      *         (MIDI stores tempo as a whole amount of microseconds per beat, so most tempos are slightly off
+      *         when converted back to BPM, e.g. 110 BPM is read back as 109.99991)
+      * @ingroup midi
+      */
+    int getTempo32(const smf::MidiMessage& tempoEvent);
+    
+    /**
+      * @return the value of a pitch bend event, in range [-8192, 8191]
+      * @ingroup midi
+      */
+    int getPitchBendValue(const smf::MidiMessage& pitchBendEvent);
     
     /**
       * @brief For use with the controller editor, when entering tempo bends

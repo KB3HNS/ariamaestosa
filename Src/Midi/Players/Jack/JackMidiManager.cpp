@@ -11,11 +11,10 @@
 #include <jack/jack.h>
 #include <jack/midiport.h>
 #include <wx/wx.h>
-#include <jdksmidi/utils.h>
-#include <jdksmidi/multitrack.h>
-#include <jdksmidi/sequencer.h>
+#include "MidiFile.h"
 #include "Midi/CommonMidiUtils.h"
 #include "Midi/Sequence.h"
+#include "Midi/Players/MidiFileSequencer.h"
 #include "Midi/Players/PlatformMidiManager.h"
 
 
@@ -100,9 +99,9 @@ public:
 		}
 	}
 
-	void play(jdksmidi::MIDIMultiTrack* tracks, uint64_t frame = 0)
+	void play(const smf::MidiFile& tracks, uint64_t frame = 0)
 	{
-		jdksmidi::MIDISequencer* tmp = new jdksmidi::MIDISequencer(tracks);
+		AriaMaestosa::MidiFileSequencer* tmp = new AriaMaestosa::MidiFileSequencer(tracks);
 		{
 			ScopedLocker lock(&m_mutex);
 			std::swap(tmp, m_sequencer);
@@ -138,7 +137,7 @@ public:
 	{
 		ScopedLocker lock(&m_mutex);
 		assert(m_sequencer != 0);
-		return m_sequencer->GetCurrentMIDIClockTime();
+		return m_sequencer->getCurrentTick();
 	}
 	
 	private:
@@ -156,36 +155,29 @@ public:
 				double bgn = self->m_frame * (1000.0 / srate);
 				double end = (self->m_frame + nFrame) * (1000.0 / srate);
 
-				self->m_sequencer->GoToTimeMs(bgn);
+				self->m_sequencer->goToTimeMs(bgn);
 
-				float t;
-				while (self->m_sequencer->GetNextEventTimeMs(&t) && t < end)
+				double t;
+				while (self->m_sequencer->getNextEventTimeMs(&t) && t < end)
 				{
 					int trackId;
-					jdksmidi::MIDITimedBigMessage msg;
-					self->m_sequencer->GetNextEvent(&trackId, &msg);
+					const smf::MidiEvent* msg;
+					self->m_sequencer->getNextEvent(&trackId, &msg);
 
-					if (not msg.IsMetaEvent())
+					// msg is NULL for beat markers
+					if (msg != NULL and not msg->isMeta())
 					{
-						unsigned l = msg.GetLength();
+						unsigned l = msg->size();
 						assert(l < 4);
 						uint8_t* ev = jack_midi_event_reserve(
 							buf, int(t * (srate / 1000.0)) - self->m_frame, l
 						);
-						ev[0] = msg.GetStatus();
-						if(l >= 2)
-						{
-							ev[1] = msg.GetByte1();
-						}
-						if(l >= 3)
-						{
-							ev[2] = msg.GetByte2();
-						}
+						std::copy(msg->begin(), msg->end(), ev);
 					}
 				}
 				self->m_frame += nFrame;
 
-				if(!self->m_sequencer->GetNextEventTimeMs(&t))
+				if(!self->m_sequencer->getNextEventTimeMs(&t))
 				{
 					self->m_playing = false;
 					pthread_cond_signal(&self->m_finish);
@@ -199,7 +191,7 @@ public:
 		jack_port_t* m_port;
 		bool m_playing;
 		uint64_t m_frame;
-		jdksmidi::MIDISequencer* m_sequencer;
+		AriaMaestosa::MidiFileSequencer* m_sequencer;
 		pthread_mutex_t m_mutex;
 		pthread_cond_t m_finish;
 };
@@ -209,8 +201,8 @@ namespace AriaMaestosa
 {
 class JackMidiPlayer : public PlatformMidiManager
 {
-	std::auto_ptr<PrivateJackMidiPlayer> player;
-	std::auto_ptr<jdksmidi::MIDIMultiTrack> tracks;
+	std::unique_ptr<PrivateJackMidiPlayer> player;
+	std::unique_ptr<smf::MidiFile> tracks;
 
 public:
 
@@ -235,17 +227,14 @@ public:
     
 	void resetSync()
 	{
-		jdksmidi::MIDIMultiTrack tracks(1);
-		tracks.SetClksPerBeat(960);
+		smf::MidiFile tracks;
+		tracks.setTicksPerQuarterNote(960);
 		for (int ch = 0; ch < 16; ++ch)
 		{
-			jdksmidi::MIDITimedBigMessage msg;
-			msg.SetTime(0);
-			msg.SetAllNotesOff(ch);
-			tracks.GetTrack(0)->PutEvent(msg);
+			tracks.addController(0, 0, ch, 123 /* all notes off */, 0);
 		}
 
-		player->play(&tracks);
+		player->play(tracks);
 		player->wait(); // finish playing before destroying tracks.
 	}
 
@@ -253,21 +242,13 @@ public:
 	{
 		resetSync();
 
-		jdksmidi::MIDITimedBigMessage msg0, msg1, msg2;
-		msg0.SetTime(0);
-		msg0.SetProgramChange(ch, inst);
-		msg1.SetTime(0); // XXX: some midi devices take time to change programs.
-		msg1.SetNoteOn(ch, note, vel);
-		msg2.SetTime(dur);
-		msg2.SetNoteOff(ch, note, vel);
+		tracks.reset(new smf::MidiFile());
+		tracks->setTicksPerQuarterNote(960);
+		tracks->addPatchChange(0, 0, ch, inst);
+		tracks->addNoteOn(0, 0, ch, note, vel); // XXX: some midi devices take time to change programs.
+		tracks->addNoteOff(0, dur, ch, note, vel);
 
-		tracks.reset(new jdksmidi::MIDIMultiTrack(1));
-		tracks->SetClksPerBeat(960);
-		tracks->GetTrack(0)->PutEvent(msg0);
-		tracks->GetTrack(0)->PutEvent(msg1);
-		tracks->GetTrack(0)->PutEvent(msg2);
-
-		player->play(tracks.get());
+		player->play(*tracks);
 	}
 
 	virtual void stopNote()
@@ -280,10 +261,9 @@ public:
 		resetSync();
 
 		int len = -1;
-		int nTrack = -1;
-		tracks.reset(new jdksmidi::MIDIMultiTrack());
-		makeJDKMidiSequence(seq, *tracks, false, &len, startTick, &nTrack, true);
-		player->play(tracks.get());
+		tracks.reset(new smf::MidiFile());
+		makeMidiSequence(seq, *tracks, false, &len, startTick, true);
+		player->play(*tracks);
 
         m_start_tick = *startTick;
 		return true;
@@ -294,10 +274,9 @@ public:
 		resetSync();
 
 		int len = -1;
-		int nTrack = -1;
-		tracks.reset(new jdksmidi::MIDIMultiTrack());
-		makeJDKMidiSequence(seq, *tracks, true, &len, startTick, &nTrack, true);
-		player->play(tracks.get());
+		tracks.reset(new smf::MidiFile());
+		makeMidiSequence(seq, *tracks, true, &len, startTick, true);
+		player->play(*tracks);
 
         m_start_tick = *startTick;
         

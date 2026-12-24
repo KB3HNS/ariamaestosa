@@ -655,7 +655,7 @@ msgstr ""
 
 #. I18N: - in about dialog
 #: Src/Dialogs/AboutDialog.cpp:66
-msgid "J.D. Koftinoff Software for the jdksmidi library"
+msgid "Craig Stuart Sapp for the midifile library"
 msgstr ""
 
 #. I18N: - in about dialog

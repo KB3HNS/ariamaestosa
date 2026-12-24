@@ -17,11 +17,10 @@
 #ifndef __ARIA_SEQUENCER_H__
 #define __ARIA_SEQUENCER_H__
 
-namespace jdksmidi{ class MIDISequencer; }
-
 namespace AriaMaestosa
 {
 
+    class MidiFileSequencer;
     class Sequence;
 
     class AriaSequenceTimer
@@ -31,7 +30,7 @@ namespace AriaMaestosa
     public:
 
         AriaSequenceTimer(Sequence* seq);
-        void run(jdksmidi::MIDISequencer* jdksequencer, const int songLengthInTicks);
+        void run(MidiFileSequencer* sequencer, const int songLengthInTicks);
     };
 
 }

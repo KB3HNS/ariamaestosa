@@ -24,7 +24,7 @@ namespace irr { namespace io {
     template<class char_type, class super_class> class IIrrXMLReader;
     typedef IIrrXMLReader<char, IXMLBase> IrrXMLReader; } }
 
-namespace jdksmidi { class MIDITrack; }
+namespace smf { class MidiFile; }
 
 #include "Midi/ControllerEvent.h"
 #include "Midi/DrumChoice.h"
@@ -490,7 +490,7 @@ namespace AriaMaestosa
         /*
          * @pre only use in manual channel management mode
          * if auto mode is on, the playing code must pick a channel for each track.
-         * if you use Aria's libjdksmidi/midibytes functions, this will be done for you
+         * if you use Aria's makeMidiSequence/allocAsMidiBytes functions, this will be done for you
          */
         void setChannel(int i);
         
@@ -531,10 +531,12 @@ namespace AriaMaestosa
         const KeyInclusionType* getKeyNotes() const { return m_key_notes; }
     
         /**
-         * @brief Add Midi Events to JDKMidi track object
+         * @brief Add the events of this track to a track of a midifile object
+         * @param midiFile    the file to add events to
+         * @param midiTrackID index, in midiFile, of the track to add events to (it must already exist)
          * @param channel in manual channel mode, this argument is NOT considered
          */
-        int addMidiEvents(jdksmidi::MIDITrack* track, int channel, int firstMeasure,
+        int addMidiEvents(smf::MidiFile& midiFile, int midiTrackID, int channel, int firstMeasure,
                           bool selectionOnly, int& startTick); // returns length
 
         /**

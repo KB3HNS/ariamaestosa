@@ -53,9 +53,9 @@ namespace AriaMaestosa
      *     functions need not be implemented. Note that there is a function to convert an Aria Sequence object
      *     into a buffer of MIDI bytes, this may come in handy.
      * @li The second is to use the MIDI sequencer provided with Aria (Midi/Players/Sequencer), which builds upon
-     *     the simple sequencer provided by libjdkmidi. Simply create a libjdkmidi sequencer (makeJDKMidiSequence
-     *     in Midi/CommonMidiUtils can be used to get a jdkmidi sequence, which can be fed to a jdkmidi sequencer),
-     *     then create an object of AriaSequenceTimer type, giving it the jdkmidi sequence object.
+     *     MidiFileSequencer. Simply use makeMidiSequence in Midi/CommonMidiUtils to convert the Aria sequence
+     *     into a smf::MidiFile (from the midifile library), create a MidiFileSequencer from it, then create an
+     *     object of AriaSequenceTimer type and give it the MidiFileSequencer.
      *     This object, when run it (and you will want to run it in a thread in order not the block the GUI during
      *     playback), will call the various PlatformMidiManager::get()->seq_* functions (which must be implemented for
      *     anything to happen)

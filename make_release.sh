@@ -1,7 +1,7 @@
 # automatically makes OS X releases from scons project
 # not really portable i'm afraid. adapt variables as needed
 # tries to preserve compatibility with older OS X versions
-# does a universal build of jdkmidi; Aria will be built Universal if wxWidgets is.
+# Aria will be built Universal if wxWidgets is.
 #
 # invoke like this :
 #    % export VERSION="1.2b3"

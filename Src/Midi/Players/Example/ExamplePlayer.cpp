@@ -19,13 +19,15 @@
 #include "Midi/Players/PlatformMidiManager.h"
 #include "Midi/CommonMidiUtils.h"
 #include "Midi/Sequence.h"
-#include "IO/MidiToMemoryStream.h"
+#include "Midi/Players/MidiFileSequencer.h"
 #include "IO/IOUtils.h"
 #include "Dialogs/WaitWindow.h"
 
 #include "wx/wx.h"
 #include "wx/utils.h"
 #include "wx/process.h"
+
+#include "MidiFile.h"
 
 namespace AriaMaestosa
 {
@@ -42,8 +44,8 @@ namespace AriaMaestosa
 
     class SequencerThread : public wxThread
     {
-        jdksmidi::MIDIMultiTrack* jdkmidiseq;
-        jdksmidi::MIDISequencer* jdksequencer;
+        smf::MidiFile* m_midi_file;
+        MidiFileSequencer* m_file_sequencer;
         int songLengthInTicks;
         bool selectionOnly;
         int m_start_tick;
@@ -53,31 +55,27 @@ namespace AriaMaestosa
 
         SequencerThread(const bool selectionOnly, Sequence* sequence)
         {
-                jdkmidiseq = NULL;
-                jdksequencer = NULL;
+                m_midi_file = NULL;
+                m_file_sequencer = NULL;
                 SequencerThread::selectionOnly = selectionOnly;
                 SequencerThread::sequence = sequence;
         }
         ~SequencerThread()
         {
             std::cout << "cleaning up sequencer" << std::endl;
-            if(jdksequencer != NULL) delete jdksequencer;
-            if(jdkmidiseq != NULL) delete jdkmidiseq;
+            if(m_file_sequencer != NULL) delete m_file_sequencer;
+            if(m_midi_file != NULL) delete m_midi_file;
         }
 
         void prepareSequencer()
         {
-            jdkmidiseq = new jdksmidi::MIDIMultiTrack();
+            m_midi_file = new smf::MidiFile();
             songLengthInTicks = -1;
-            int trackAmount = -1;
             m_start_tick = 0;
-            makeJDKMidiSequence(sequence, *jdkmidiseq, selectionOnly, &songLengthInTicks,
-                                &m_start_tick, &trackAmount, true /* for playback */);
+            makeMidiSequence(sequence, *m_midi_file, selectionOnly, &songLengthInTicks,
+                             &m_start_tick, true /* for playback */);
 
-            //std::cout << "trackAmount=" << trackAmount << " start_tick=" << m_start_tick<<
-            //        " songLengthInTicks=" << songLengthInTicks << std::endl;
-
-            jdksequencer = new jdksmidi::MIDISequencer(jdkmidiseq);
+            m_file_sequencer = new MidiFileSequencer(*m_midi_file);
         }
 
         void go(int* startTick /* out */)
@@ -98,7 +96,7 @@ namespace AriaMaestosa
         ExitCode Entry()
         {
             AriaSequenceTimer timer(sequence);
-            timer.run(jdksequencer, songLengthInTicks);
+            timer.run(m_file_sequencer, songLengthInTicks);
 
             playing = false;
             cleanup_after_playback();
@@ -145,7 +143,7 @@ namespace AriaMaestosa
             songLengthInTicks += sequence->ticksPerBeat();
 
             /*
-             * PATH 2 : Use the generic Aria/jdkmidi sequencer, then native functions below
+             * PATH 2 : Use the generic Aria sequencer, then native functions below
              *          are used and only need to do direct output when called, no native sequencer invovled
              */
 

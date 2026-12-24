@@ -17,16 +17,16 @@
 #include <wx/thread.h>
 
 #include "GUI/MainFrame.h"
+#include "Midi/Players/MidiFileSequencer.h"
 #include "Midi/Players/Sequencer.h"
 #include "Midi/CommonMidiUtils.h"
 #include "Midi/Sequence.h"
 #include "Midi/Players/PlatformMidiManager.h"
+#include "Midi/Track.h"
+#include "UnitTest.h"
+#include "UnitTestUtils.h"
 
-#include "jdksmidi/world.h"
-#include "jdksmidi/multitrack.h"
-#include "jdksmidi/sequencer.h"
-#include "jdksmidi/driver.h"
-#include "jdksmidi/process.h"
+#include "MidiFile.h"
 
 // FIXME: the build system should check for them.
 #ifdef __WXMSW__
@@ -169,7 +169,7 @@ public:
     }
 };
 
-void AriaSequenceTimer::run(jdksmidi::MIDISequencer* jdksequencer, const int songLengthInTicks)
+void AriaSequenceTimer::run(MidiFileSequencer* sequencer, const int songLengthInTicks)
 {
     // Added because I suspect invalid reentrency is the cause of bug #113
     ReentrencyGuard guard;
@@ -184,7 +184,7 @@ void AriaSequenceTimer::run(jdksmidi::MIDISequencer* jdksequencer, const int son
 
     //std::cout << "trying to play " << seq->suggestFileName().mb_str() << std::endl;
 
-    jdksequencer->GoToTimeMs( 0 );
+    sequencer->goToStart();
 
     int bpm = m_seq->getTempo();
     const int beatlen = m_seq->ticksPerQuarterNote();
@@ -195,18 +195,17 @@ void AriaSequenceTimer::run(jdksmidi::MIDISequencer* jdksequencer, const int son
 
     float next_event_time = 0;
 
-    jdksmidi::MIDITimedBigMessage ev;
+    const smf::MidiEvent* ev = NULL; // remains NULL for beat markers
     int ev_track;
 
-    jdksmidi::MIDIClockTime tick;
-    if (not jdksequencer->GetNextEventTime(&tick))
+    int tick;
+    if (not sequencer->getNextEventTick(&tick))
     {
         std::cerr << "[AriaSequenceTimer] failed to get first event time, returning (did you try to play en empty sequence?)" << std::endl;
         cleanup_sequencer();
         return;
     }
     
-    //jdksequencer->ResetAllTracks();
     
     long previous_tick = tick;
     
@@ -228,7 +227,7 @@ void AriaSequenceTimer::run(jdksmidi::MIDISequencer* jdksequencer, const int son
         // process all events that need to be done by the current tick
         while (next_event_time <= total_millis)
         {
-            if (not jdksequencer->GetNextEvent( &ev_track, &ev ))
+            if (not sequencer->getNextEvent( &ev_track, &ev ))
             {
                 if (not PlatformMidiManager::get()->isRecording() and not m_seq->isLoopEnabled())
                 {
@@ -261,65 +260,49 @@ void AriaSequenceTimer::run(jdksmidi::MIDISequencer* jdksequencer, const int son
                     }
                 }
             }
-            const int channel = ev.GetChannel();
+            const int channel = (ev == NULL ? 0 : ev->getChannelNibble());
 
-            if (ev.IsNoteOn())
+            if (ev == NULL)
             {
-                const int note = ev.GetNote();
-                const int volume = ev.GetVelocity();
+                // beat marker, nothing to play
+            }
+            else if (ev->isNoteOn())
+            {
+                const int note = ev->getKeyNumber();
+                const int volume = ev->getVelocity();
                 PlatformMidiManager::get()->seq_note_on(note, volume, channel);
             }
-            else if (ev.IsNoteOff())
+            else if (ev->isNoteOff())
             {
-                const int note = ev.GetNote();
+                const int note = ev->getKeyNumber();
                 PlatformMidiManager::get()->seq_note_off(note, channel);
             }
-            else if (ev.IsControlChange())
+            else if (ev->isController())
             {
-                const int controllerID = ev.GetController();
-                const int value = ev.GetControllerValue();
+                const int controllerID = ev->getControllerNumber();
+                const int value = ev->getControllerValue();
                 PlatformMidiManager::get()->seq_controlchange(controllerID, value, channel);
             }
-            else if (ev.IsPitchBend())
+            else if (ev->isPitchbend())
             {
-                const int pitchBendVal = ev.GetBenderValue();
+                const int pitchBendVal = getPitchBendValue(*ev);
                 PlatformMidiManager::get()->seq_pitch_bend(pitchBendVal, channel);
             }
-            else if (ev.IsProgramChange())
+            else if (ev->isPatchChange())
             {
-                const int instrument = ev.GetPGValue();
+                const int instrument = ev->getP1();
                 PlatformMidiManager::get()->seq_prog_change(instrument, channel);
             }
-            else if (ev.IsTempo())
+            else if (ev->isTempo())
             {
                 //std::cout << "tempo event" << std::endl;
-                const int event_bpm = ev.GetTempo32()/32;
+                const int event_bpm = getTempo32(*ev)/32;
                 ticks_per_millis = (double)event_bpm * (double)beatlen / (double)60000.0;
             }
-            /*
-            else if ( ev.IsPolyPressure() )
-                std::cout << "poly pressure" << std::endl;
-            else if ( ev.IsChannelPressure() )
-                std::cout << "channel pressure" << std::endl;
-            else if ( ev.IsSystemMessage() )
-                std::cout << "system message " << std::hex << ev.GetType() << std::endl;
-
-            if ( ev.IsSysEx() )
-                std::cout << "sys ex " << ev.GetSysExNum() << std::endl;
-            else if ( ev.IsSongPosition() )
-                std::cout << "song position" << std::endl;
-            else if ( ev.IsNoOp() )
-                std::cout << "no op" << std::endl;
-            else if ( ev.IsBeatMarker() )
-                std::cout << "beat marker" << std::endl;
-            else
-            {
-                std::cout << "unknown event : " << ev.GetType() << std::endl;
-            }*/
 
             previous_tick = tick;
 
-            if (not jdksequencer->GetNextEventTime(&tick))
+            if (not sequencer->getNextEventTick(&tick))
             {
                 // if recording, continue as long as user doesn't press stop.
                 // if looping, continue until the loop point, wherever it may be
@@ -345,15 +328,13 @@ void AriaSequenceTimer::run(jdksmidi::MIDISequencer* jdksequencer, const int son
                     tick = 0;
                     previous_tick = 0;
                     
-                    jdksequencer->GoToTimeMs( 0 );
-                    if (not jdksequencer->GetNextEventTime(&tick))
+                    sequencer->goToStart();
+                    if (not sequencer->getNextEventTick(&tick))
                     {
                         std::cerr << "[AriaSequenceTimer] failed to get first event time, returning (did you try to play en empty sequence?)" << std::endl;
                         cleanup_sequencer();
                         return;
                     }
-                    
-                    //jdksequencer->ResetAllTracks();
                     
                     previous_tick = tick;
                     
@@ -444,4 +425,110 @@ void AriaSequenceTimer::run(jdksmidi::MIDISequencer* jdksequencer, const int son
 
 }
 
+// ----------------------------------------------------------------------------------------------------------
 
+// defined in PlatformMidiManager.cpp
+extern AriaMaestosa::PlatformMidiManager* g_manager;
+
+namespace TestSequencer
+{
+    using namespace AriaMaestosa;
+    
+    /** Writes down the events it is asked to play */
+    class LoggingMidiManager : public PlatformMidiManager
+    {
+    public:
+        std::vector<wxString> m_log;
+        int m_last_tick;
+        
+        LoggingMidiManager() { m_last_tick = 0; }
+        
+        bool contains(const wxString& what) const
+        {
+            for (unsigned int n=0; n<m_log.size(); n++)
+            {
+                if (m_log[n] == what) return true;
+            }
+            return false;
+        }
+        
+        virtual void seq_note_on(const int note, const int volume, const int channel)
+        {
+            m_log.push_back(wxString::Format(wxT("on %i %i %i"), note, volume, channel));
+        }
+        virtual void seq_note_off(const int note, const int channel)
+        {
+            m_log.push_back(wxString::Format(wxT("off %i %i"), note, channel));
+        }
+        virtual void seq_prog_change(const int instrument, const int channel)
+        {
+            m_log.push_back(wxString::Format(wxT("program %i %i"), instrument, channel));
+        }
+        virtual void seq_controlchange(const int controller, const int value, const int channel)
+        {
+            m_log.push_back(wxString::Format(wxT("control %i %i %i"), controller, value, channel));
+        }
+        virtual void seq_pitch_bend(const int value, const int channel)
+        {
+            m_log.push_back(wxString::Format(wxT("bend %i %i"), value, channel));
+        }
+        virtual void seq_notify_current_tick(const int tick) { if (tick > m_last_tick) m_last_tick = tick; }
+        virtual bool seq_must_continue() { return true; }
+        
+        virtual bool playSequence(Sequence* sequence, int* startTick) { return false; }
+        virtual bool playSelected(Sequence* sequence, int* startTick) { return false; }
+        virtual bool isPlaying() { return true; }
+        virtual void stop() { }
+        virtual void exportAudioFile(Sequence* sequence, wxString filepath) { }
+        virtual int trackPlaybackProgression() { return 0; }
+        virtual int getAccurateTick() { return 0; }
+        virtual void initMidiPlayer() { }
+        virtual void freeMidiPlayer() { }
+        virtual void playNote(int noteNum, int volume, int duration, int channel, int instrument) { }
+        virtual void stopNote() { }
+        virtual const wxString getAudioExtension() { return wxEmptyString; }
+        virtual const wxString getAudioWildcard() { return wxEmptyString; }
+        virtual wxArrayString getOutputChoices() { return wxArrayString(); }
+    };
+    
+    UNIT_TEST( TestPlayback )
+    {
+        OwnerPtr<Sequence> seq(new Sequence(NULL, NULL, NULL, NULL, false));
+        TestSequenceProvider provider(seq);
+        AriaMaestosa::setCurrentSequenceProvider(&provider);
+        const int beat = seq->ticksPerQuarterNote();
+        
+        {
+            OwnerPtr<Sequence::Import> import(seq->startImport());
+            seq->addTrack();
+            seq->setChannelManagementType(CHANNEL_MANUAL);
+            seq->setTempo(400); // this test plays in real time, so make it short
+            
+            Track* t = seq->getTrack(0);
+            t->setChannel(4);
+            t->setInstrument(73);
+            t->addNote_import(71, 0, beat, 100);
+            t->addControlEvent_import(beat/2, 27, 10);
+            t->addControlEvent_import(beat/2, ControllerEvent::fromPitchBendValue(0), PSEUDO_CONTROLLER_PITCH_BEND);
+            t->reorderNoteOffVector();
+        }
+        
+        smf::MidiFile file;
+        int songLength = -1, startTick = -1;
+        require(makeMidiSequence(seq, file, false, &songLength, &startTick, true), "there is something to play");
+        MidiFileSequencer sequencer(file);
+        
+        LoggingMidiManager manager;
+        PlatformMidiManager* previousManager = g_manager;
+        g_manager = &manager;
+        AriaSequenceTimer(seq).run(&sequencer, songLength);
+        g_manager = previousManager;
+        
+        require(manager.contains(wxT("program 73 4")), "the instrument is set");
+        require(manager.contains(wxT("on 60 100 4")), "the note is played");
+        require(manager.contains(wxT("off 60 4")), "the note is stopped");
+        require(manager.contains(wxT("control 10 100 4")), "control changes are played");
+        require(manager.contains(wxT("bend 0 4")), "pitch bends are played");
+        require_e(manager.m_last_tick, >=, beat*4, "beat markers make playback progress after the last note");
+    }
+}

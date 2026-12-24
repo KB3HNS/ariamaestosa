@@ -12,6 +12,8 @@ Aria Maestosa is a MIDI sequencer and editor written in C++ with wxWidgets.
 
 ## Building
 
+After cloning, run `git submodule update --init` to get the `midifile` library.
+
 Use the **system** `scons`. Do not use the bundled copy in `scons/` (`scons-local-1.3.0`). It needs Python 2 and no longer works.
 
 ```sh
@@ -23,7 +25,7 @@ scons -c                          # clean
 - The build writes the `Aria` executable to the repo root and puts each `.o` file next to its source.
 - A debug build adds `-g -Wall -Wextra -Wfatal-errors -D_MORE_DEBUG_CHECKS -D_CHECK_FOR_LEAKS -DDEBUG=1`. Compilation stops at the first error.
 - Other `scons` options: `renderer=[opengl|wxwidgets]` (on Linux the default is `wxwidgets`), `jack=1`, `WXCONFIG=/path/to/wx-config`, `CXXFLAGS=...`, `LDFLAGS=...`. Run `scons -h` for the full list.
-- `SConstruct` compiles **every `*.cpp` under the repo root** (`RecursiveGlob(".", "*.cpp")`). Never leave stray or scratch `.cpp` files anywhere in the tree, because they will be compiled and linked in.
+- `SConstruct` compiles **every `*.cpp` under the repo root** (`RecursiveGlob(".", "*.cpp")`), except in `midifile/`, whose library sources are listed explicitly. Never leave stray or scratch `.cpp` files anywhere in the tree, because they will be compiled and linked in.
 - Linux dependencies: wxWidgets (through `wx-config`), ALSA (`asound`), glib-2.0 (through `pkg-config`), and GL/GLU when building with the OpenGL renderer.
 
 ## Running and testing
@@ -89,7 +91,9 @@ namespace TestMyFeature      // keeps the test class name from clashing with oth
   - `Renderers/`: the OpenGL and wxWidgets drawing back ends
   - `Printing/`: score and tablature printing
   - `IO/`: file loading and saving
-- `libjdkmidi/`, `rtmidi/`, `irrXML/`: bundled third-party libraries. Avoid changing them.
+- `midifile/`: git submodule of [craigsapp/midifile](https://github.com/craigsapp/midifile), used to read, write and hold MIDI events (`smf::MidiFile`). Never change it here. It has no playback support; that is `Src/Midi/Players/MidiFileSequencer`.
+- MIDI output goes through RtMidi: players send with `Src/Midi/Players/RtMidiOutput`, and `AriaSequenceTimer` decides when. Exceptions: the JACK player, and the built-in synthesizer on macOS.
+- `rtmidi/`, `irrXML/`: bundled third-party libraries. Avoid changing them.
 - `Resources/`: runtime data files (installed to `share/Aria`)
 - `international/`: translations (`.po` and `.mo` files)
 - `OSX/`, `win32/`, `Freedesktop/`: platform packaging

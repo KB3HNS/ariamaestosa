@@ -21,36 +21,24 @@
 #include <AudioUnit/AudioUnit.h>
 #include <AudioToolbox/AudioToolbox.h> //for AUGraph
 #include "Midi/Players/Mac/OutputBase.h"
+#include "Midi/Players/RtMidiOutput.h"
 
-#include <vector>
-#include <string>
 #include <wx/string.h>
 
 /**
   * @ingroup midi
   *
-  * An OS X MIDI output port that uses CoreMIDI. This output device is used to send output
+  * An OS X MIDI output port, that uses CoreMIDI through RtMidi. This output device is used to send output
   * to external devices, not for playing with the built-in software synthesizer.
   */
 class CoreMidiOutput : public OutputBase
 {
-    MIDIPortRef m_port;
-    //MIDIClientRef m_client;
+    AriaMaestosa::RtMidiOutput m_output;
 
 public:
     
     CoreMidiOutput(wxString driver);
     virtual ~CoreMidiOutput();
-    
-    struct Destination
-    {
-        MIDIEndpointRef m_ref;
-        std::string m_name;
-    };
-    static const std::vector<Destination>& getDestinations();
-    
-    MIDIEndpointRef selectedOutput;
-    
     
     virtual void note_on(const int note, const int volume, const int channel);
     virtual void note_off(const int note, const int channel);
