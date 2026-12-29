@@ -994,7 +994,7 @@ extern "C" void *alsaMidiHandler( void *ptr )
           break;
         }
       }
-
+      // fall through
     default:
       doDecode = true;
     }

@@ -355,8 +355,9 @@ def compile_Aria(which_os):
             env.Append(CCFLAGS=['-arch','i386'])
             env.Append(LINKFLAGS = ['-arch','i386'])
         elif compiler_arch == '64bit':
-            env.Append(CCFLAGS=['-arch','x86_64'])
-            env.Append(LINKFLAGS = ['-arch','x86_64'])
+            # 'arm64' on Apple Silicon, 'x86_64' on Intel
+            env.Append(CCFLAGS=['-arch',platform.machine()])
+            env.Append(LINKFLAGS = ['-arch',platform.machine()])
             
             
         if renderer == 'opengl':

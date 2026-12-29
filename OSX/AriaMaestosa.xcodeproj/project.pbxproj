@@ -540,7 +540,6 @@
 		958B73441698D4D100ED9789 /* SongPropertiesDialog.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73421698D4D100ED9789 /* SongPropertiesDialog.h */; };
 		958B73451698D4D100ED9789 /* SongPropertiesDialog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73411698D4D100ED9789 /* SongPropertiesDialog.cpp */; };
 		958B73461698D4D100ED9789 /* SongPropertiesDialog.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73421698D4D100ED9789 /* SongPropertiesDialog.h */; };
-		958B73C21698D5B600ED9789 /* advancedsequencer.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B737B1698D5B600ED9789 /* advancedsequencer.h */; };
 		958B73C31698D5B600ED9789 /* driver.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B737C1698D5B600ED9789 /* driver.h */; };
 		958B73C41698D5B600ED9789 /* driverdump.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B737D1698D5B600ED9789 /* driverdump.h */; };
 		958B73C51698D5B600ED9789 /* driverwin32.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B737E1698D5B600ED9789 /* driverwin32.h */; };
@@ -561,8 +560,6 @@
 		958B73D41698D5B600ED9789 /* process.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B738D1698D5B600ED9789 /* process.h */; };
 		958B73D51698D5B600ED9789 /* queue.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B738E1698D5B600ED9789 /* queue.h */; };
 		958B73D61698D5B600ED9789 /* sequencer.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B738F1698D5B600ED9789 /* sequencer.h */; };
-		958B73D71698D5B600ED9789 /* showcontrol.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73901698D5B600ED9789 /* showcontrol.h */; };
-		958B73D81698D5B600ED9789 /* showcontrolhandler.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73911698D5B600ED9789 /* showcontrolhandler.h */; };
 		958B73D91698D5B600ED9789 /* smpte.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73921698D5B600ED9789 /* smpte.h */; };
 		958B73DA1698D5B600ED9789 /* song.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73931698D5B600ED9789 /* song.h */; };
 		958B73DB1698D5B600ED9789 /* sysex.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73941698D5B600ED9789 /* sysex.h */; };
@@ -572,7 +569,6 @@
 		958B73DF1698D5B600ED9789 /* utils.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73981698D5B600ED9789 /* utils.h */; };
 		958B73E01698D5B600ED9789 /* world.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73991698D5B600ED9789 /* world.h */; };
 		958B73E11698D5B600ED9789 /* project.mak in Sources */ = {isa = PBXBuildFile; fileRef = 958B739B1698D5B600ED9789 /* project.mak */; };
-		958B73E21698D5B600ED9789 /* jdksmidi_advancedsequencer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73A21698D5B600ED9789 /* jdksmidi_advancedsequencer.cpp */; };
 		958B73E31698D5B600ED9789 /* jdksmidi_driver.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73A31698D5B600ED9789 /* jdksmidi_driver.cpp */; };
 		958B73E41698D5B600ED9789 /* jdksmidi_driverdump.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73A41698D5B600ED9789 /* jdksmidi_driverdump.cpp */; };
 		958B73E51698D5B600ED9789 /* jdksmidi_edittrack.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73A51698D5B600ED9789 /* jdksmidi_edittrack.cpp */; };
@@ -592,8 +588,6 @@
 		958B73F31698D5B600ED9789 /* jdksmidi_process.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B31698D5B600ED9789 /* jdksmidi_process.cpp */; };
 		958B73F41698D5B600ED9789 /* jdksmidi_queue.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B41698D5B600ED9789 /* jdksmidi_queue.cpp */; };
 		958B73F51698D5B600ED9789 /* jdksmidi_sequencer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B51698D5B600ED9789 /* jdksmidi_sequencer.cpp */; };
-		958B73F61698D5B600ED9789 /* jdksmidi_showcontrol.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B61698D5B600ED9789 /* jdksmidi_showcontrol.cpp */; };
-		958B73F71698D5B600ED9789 /* jdksmidi_showcontrolhandler.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B71698D5B600ED9789 /* jdksmidi_showcontrolhandler.cpp */; };
 		958B73F81698D5B600ED9789 /* jdksmidi_smpte.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B81698D5B600ED9789 /* jdksmidi_smpte.cpp */; };
 		958B73F91698D5B600ED9789 /* jdksmidi_sysex.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B91698D5B600ED9789 /* jdksmidi_sysex.cpp */; };
 		958B73FA1698D5B600ED9789 /* jdksmidi_tempo.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73BA1698D5B600ED9789 /* jdksmidi_tempo.cpp */; };
@@ -601,7 +595,6 @@
 		958B73FC1698D5B600ED9789 /* jdksmidi_track.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73BC1698D5B600ED9789 /* jdksmidi_track.cpp */; };
 		958B73FD1698D5B600ED9789 /* jdksmidi_utils.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73BD1698D5B600ED9789 /* jdksmidi_utils.cpp */; };
 		958B73FE1698D5B600ED9789 /* jdksmidi_driverwin32.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73BF1698D5B600ED9789 /* jdksmidi_driverwin32.cpp */; };
-		958B74001698D5B600ED9789 /* advancedsequencer.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B737B1698D5B600ED9789 /* advancedsequencer.h */; };
 		958B74011698D5B600ED9789 /* driver.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B737C1698D5B600ED9789 /* driver.h */; };
 		958B74021698D5B600ED9789 /* driverdump.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B737D1698D5B600ED9789 /* driverdump.h */; };
 		958B74031698D5B600ED9789 /* driverwin32.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B737E1698D5B600ED9789 /* driverwin32.h */; };
@@ -622,8 +615,6 @@
 		958B74121698D5B600ED9789 /* process.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B738D1698D5B600ED9789 /* process.h */; };
 		958B74131698D5B600ED9789 /* queue.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B738E1698D5B600ED9789 /* queue.h */; };
 		958B74141698D5B600ED9789 /* sequencer.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B738F1698D5B600ED9789 /* sequencer.h */; };
-		958B74151698D5B600ED9789 /* showcontrol.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73901698D5B600ED9789 /* showcontrol.h */; };
-		958B74161698D5B600ED9789 /* showcontrolhandler.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73911698D5B600ED9789 /* showcontrolhandler.h */; };
 		958B74171698D5B600ED9789 /* smpte.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73921698D5B600ED9789 /* smpte.h */; };
 		958B74181698D5B600ED9789 /* song.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73931698D5B600ED9789 /* song.h */; };
 		958B74191698D5B600ED9789 /* sysex.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73941698D5B600ED9789 /* sysex.h */; };
@@ -633,7 +624,6 @@
 		958B741D1698D5B600ED9789 /* utils.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73981698D5B600ED9789 /* utils.h */; };
 		958B741E1698D5B600ED9789 /* world.h in Headers */ = {isa = PBXBuildFile; fileRef = 958B73991698D5B600ED9789 /* world.h */; };
 		958B741F1698D5B600ED9789 /* project.mak in Sources */ = {isa = PBXBuildFile; fileRef = 958B739B1698D5B600ED9789 /* project.mak */; };
-		958B74201698D5B600ED9789 /* jdksmidi_advancedsequencer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73A21698D5B600ED9789 /* jdksmidi_advancedsequencer.cpp */; };
 		958B74211698D5B600ED9789 /* jdksmidi_driver.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73A31698D5B600ED9789 /* jdksmidi_driver.cpp */; };
 		958B74221698D5B600ED9789 /* jdksmidi_driverdump.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73A41698D5B600ED9789 /* jdksmidi_driverdump.cpp */; };
 		958B74231698D5B600ED9789 /* jdksmidi_edittrack.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73A51698D5B600ED9789 /* jdksmidi_edittrack.cpp */; };
@@ -653,8 +643,6 @@
 		958B74311698D5B600ED9789 /* jdksmidi_process.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B31698D5B600ED9789 /* jdksmidi_process.cpp */; };
 		958B74321698D5B600ED9789 /* jdksmidi_queue.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B41698D5B600ED9789 /* jdksmidi_queue.cpp */; };
 		958B74331698D5B600ED9789 /* jdksmidi_sequencer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B51698D5B600ED9789 /* jdksmidi_sequencer.cpp */; };
-		958B74341698D5B600ED9789 /* jdksmidi_showcontrol.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B61698D5B600ED9789 /* jdksmidi_showcontrol.cpp */; };
-		958B74351698D5B600ED9789 /* jdksmidi_showcontrolhandler.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B71698D5B600ED9789 /* jdksmidi_showcontrolhandler.cpp */; };
 		958B74361698D5B600ED9789 /* jdksmidi_smpte.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B81698D5B600ED9789 /* jdksmidi_smpte.cpp */; };
 		958B74371698D5B600ED9789 /* jdksmidi_sysex.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73B91698D5B600ED9789 /* jdksmidi_sysex.cpp */; };
 		958B74381698D5B600ED9789 /* jdksmidi_tempo.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 958B73BA1698D5B600ED9789 /* jdksmidi_tempo.cpp */; };
@@ -1286,7 +1274,6 @@
 		958B73751698D5B600ED9789 /* Doxyfile */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; name = Doxyfile; path = ../libjdkmidi/docs/Doxyfile; sourceTree = SOURCE_ROOT; };
 		958B73761698D5B600ED9789 /* libjdkmidi.html */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.html; name = libjdkmidi.html; path = ../libjdkmidi/docs/libjdkmidi.html; sourceTree = SOURCE_ROOT; };
 		958B73771698D5B600ED9789 /* libjdkmidi.txt */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; name = libjdkmidi.txt; path = ../libjdkmidi/docs/libjdkmidi.txt; sourceTree = SOURCE_ROOT; };
-		958B737B1698D5B600ED9789 /* advancedsequencer.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = advancedsequencer.h; path = ../libjdkmidi/include/jdksmidi/advancedsequencer.h; sourceTree = SOURCE_ROOT; };
 		958B737C1698D5B600ED9789 /* driver.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = driver.h; path = ../libjdkmidi/include/jdksmidi/driver.h; sourceTree = SOURCE_ROOT; };
 		958B737D1698D5B600ED9789 /* driverdump.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = driverdump.h; path = ../libjdkmidi/include/jdksmidi/driverdump.h; sourceTree = SOURCE_ROOT; };
 		958B737E1698D5B600ED9789 /* driverwin32.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = driverwin32.h; path = ../libjdkmidi/include/jdksmidi/driverwin32.h; sourceTree = SOURCE_ROOT; };
@@ -1307,8 +1294,6 @@
 		958B738D1698D5B600ED9789 /* process.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = process.h; path = ../libjdkmidi/include/jdksmidi/process.h; sourceTree = SOURCE_ROOT; };
 		958B738E1698D5B600ED9789 /* queue.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = queue.h; path = ../libjdkmidi/include/jdksmidi/queue.h; sourceTree = SOURCE_ROOT; };
 		958B738F1698D5B600ED9789 /* sequencer.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = sequencer.h; path = ../libjdkmidi/include/jdksmidi/sequencer.h; sourceTree = SOURCE_ROOT; };
-		958B73901698D5B600ED9789 /* showcontrol.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = showcontrol.h; path = ../libjdkmidi/include/jdksmidi/showcontrol.h; sourceTree = SOURCE_ROOT; };
-		958B73911698D5B600ED9789 /* showcontrolhandler.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = showcontrolhandler.h; path = ../libjdkmidi/include/jdksmidi/showcontrolhandler.h; sourceTree = SOURCE_ROOT; };
 		958B73921698D5B600ED9789 /* smpte.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = smpte.h; path = ../libjdkmidi/include/jdksmidi/smpte.h; sourceTree = SOURCE_ROOT; };
 		958B73931698D5B600ED9789 /* song.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = song.h; path = ../libjdkmidi/include/jdksmidi/song.h; sourceTree = SOURCE_ROOT; };
 		958B73941698D5B600ED9789 /* sysex.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = sysex.h; path = ../libjdkmidi/include/jdksmidi/sysex.h; sourceTree = SOURCE_ROOT; };
@@ -1323,7 +1308,6 @@
 		958B739D1698D5B600ED9789 /* README.txt */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; name = README.txt; path = ../libjdkmidi/README.txt; sourceTree = SOURCE_ROOT; };
 		958B739E1698D5B600ED9789 /* reconfigure */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; name = reconfigure; path = ../libjdkmidi/reconfigure; sourceTree = SOURCE_ROOT; };
 		958B73A01698D5B600ED9789 /* jeffswedding.mid */ = {isa = PBXFileReference; lastKnownFileType = audio.midi; name = jeffswedding.mid; path = ../libjdkmidi/songs/jeffswedding.mid; sourceTree = SOURCE_ROOT; };
-		958B73A21698D5B600ED9789 /* jdksmidi_advancedsequencer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = jdksmidi_advancedsequencer.cpp; path = ../libjdkmidi/src/jdksmidi_advancedsequencer.cpp; sourceTree = SOURCE_ROOT; };
 		958B73A31698D5B600ED9789 /* jdksmidi_driver.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = jdksmidi_driver.cpp; path = ../libjdkmidi/src/jdksmidi_driver.cpp; sourceTree = SOURCE_ROOT; };
 		958B73A41698D5B600ED9789 /* jdksmidi_driverdump.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = jdksmidi_driverdump.cpp; path = ../libjdkmidi/src/jdksmidi_driverdump.cpp; sourceTree = SOURCE_ROOT; };
 		958B73A51698D5B600ED9789 /* jdksmidi_edittrack.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = jdksmidi_edittrack.cpp; path = ../libjdkmidi/src/jdksmidi_edittrack.cpp; sourceTree = SOURCE_ROOT; };
@@ -1343,8 +1327,6 @@
 		958B73B31698D5B600ED9789 /* jdksmidi_process.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = jdksmidi_process.cpp; path = ../libjdkmidi/src/jdksmidi_process.cpp; sourceTree = SOURCE_ROOT; };
 		958B73B41698D5B600ED9789 /* jdksmidi_queue.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = jdksmidi_queue.cpp; path = ../libjdkmidi/src/jdksmidi_queue.cpp; sourceTree = SOURCE_ROOT; };
 		958B73B51698D5B600ED9789 /* jdksmidi_sequencer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = jdksmidi_sequencer.cpp; path = ../libjdkmidi/src/jdksmidi_sequencer.cpp; sourceTree = SOURCE_ROOT; };
-		958B73B61698D5B600ED9789 /* jdksmidi_showcontrol.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = jdksmidi_showcontrol.cpp; path = ../libjdkmidi/src/jdksmidi_showcontrol.cpp; sourceTree = SOURCE_ROOT; };
-		958B73B71698D5B600ED9789 /* jdksmidi_showcontrolhandler.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = jdksmidi_showcontrolhandler.cpp; path = ../libjdkmidi/src/jdksmidi_showcontrolhandler.cpp; sourceTree = SOURCE_ROOT; };
 		958B73B81698D5B600ED9789 /* jdksmidi_smpte.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = jdksmidi_smpte.cpp; path = ../libjdkmidi/src/jdksmidi_smpte.cpp; sourceTree = SOURCE_ROOT; };
 		958B73B91698D5B600ED9789 /* jdksmidi_sysex.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = jdksmidi_sysex.cpp; path = ../libjdkmidi/src/jdksmidi_sysex.cpp; sourceTree = SOURCE_ROOT; };
 		958B73BA1698D5B600ED9789 /* jdksmidi_tempo.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = jdksmidi_tempo.cpp; path = ../libjdkmidi/src/jdksmidi_tempo.cpp; sourceTree = SOURCE_ROOT; };
@@ -2025,7 +2007,6 @@
 		958B737A1698D5B600ED9789 /* jdksmidi */ = {
 			isa = PBXGroup;
 			children = (
-				958B737B1698D5B600ED9789 /* advancedsequencer.h */,
 				958B737C1698D5B600ED9789 /* driver.h */,
 				958B737D1698D5B600ED9789 /* driverdump.h */,
 				958B737E1698D5B600ED9789 /* driverwin32.h */,
@@ -2046,8 +2027,6 @@
 				958B738D1698D5B600ED9789 /* process.h */,
 				958B738E1698D5B600ED9789 /* queue.h */,
 				958B738F1698D5B600ED9789 /* sequencer.h */,
-				958B73901698D5B600ED9789 /* showcontrol.h */,
-				958B73911698D5B600ED9789 /* showcontrolhandler.h */,
 				958B73921698D5B600ED9789 /* smpte.h */,
 				958B73931698D5B600ED9789 /* song.h */,
 				958B73941698D5B600ED9789 /* sysex.h */,
@@ -2073,7 +2052,6 @@
 		958B73A11698D5B600ED9789 /* src */ = {
 			isa = PBXGroup;
 			children = (
-				958B73A21698D5B600ED9789 /* jdksmidi_advancedsequencer.cpp */,
 				958B73A31698D5B600ED9789 /* jdksmidi_driver.cpp */,
 				958B73A41698D5B600ED9789 /* jdksmidi_driverdump.cpp */,
 				958B73A51698D5B600ED9789 /* jdksmidi_edittrack.cpp */,
@@ -2093,8 +2071,6 @@
 				958B73B31698D5B600ED9789 /* jdksmidi_process.cpp */,
 				958B73B41698D5B600ED9789 /* jdksmidi_queue.cpp */,
 				958B73B51698D5B600ED9789 /* jdksmidi_sequencer.cpp */,
-				958B73B61698D5B600ED9789 /* jdksmidi_showcontrol.cpp */,
-				958B73B71698D5B600ED9789 /* jdksmidi_showcontrolhandler.cpp */,
 				958B73B81698D5B600ED9789 /* jdksmidi_smpte.cpp */,
 				958B73B91698D5B600ED9789 /* jdksmidi_sysex.cpp */,
 				958B73BA1698D5B600ED9789 /* jdksmidi_tempo.cpp */,
@@ -2456,7 +2432,6 @@
 				95F8AB0914B27BB200862061 /* CoreMIDIOutput.h in Headers */,
 				95D9803A14FABB9D00B3DC6A /* version.h in Headers */,
 				958B73441698D4D100ED9789 /* SongPropertiesDialog.h in Headers */,
-				958B73C21698D5B600ED9789 /* advancedsequencer.h in Headers */,
 				958B73C31698D5B600ED9789 /* driver.h in Headers */,
 				958B73C41698D5B600ED9789 /* driverdump.h in Headers */,
 				958B73C51698D5B600ED9789 /* driverwin32.h in Headers */,
@@ -2477,8 +2452,6 @@
 				958B73D41698D5B600ED9789 /* process.h in Headers */,
 				958B73D51698D5B600ED9789 /* queue.h in Headers */,
 				958B73D61698D5B600ED9789 /* sequencer.h in Headers */,
-				958B73D71698D5B600ED9789 /* showcontrol.h in Headers */,
-				958B73D81698D5B600ED9789 /* showcontrolhandler.h in Headers */,
 				958B73D91698D5B600ED9789 /* smpte.h in Headers */,
 				958B73DA1698D5B600ED9789 /* song.h in Headers */,
 				958B73DB1698D5B600ED9789 /* sysex.h in Headers */,
@@ -2638,7 +2611,6 @@
 				95F8AB0B14B27BB200862061 /* CoreMIDIOutput.h in Headers */,
 				95D9803B14FABB9D00B3DC6A /* version.h in Headers */,
 				958B73461698D4D100ED9789 /* SongPropertiesDialog.h in Headers */,
-				958B74001698D5B600ED9789 /* advancedsequencer.h in Headers */,
 				958B74011698D5B600ED9789 /* driver.h in Headers */,
 				958B74021698D5B600ED9789 /* driverdump.h in Headers */,
 				958B74031698D5B600ED9789 /* driverwin32.h in Headers */,
@@ -2659,8 +2631,6 @@
 				958B74121698D5B600ED9789 /* process.h in Headers */,
 				958B74131698D5B600ED9789 /* queue.h in Headers */,
 				958B74141698D5B600ED9789 /* sequencer.h in Headers */,
-				958B74151698D5B600ED9789 /* showcontrol.h in Headers */,
-				958B74161698D5B600ED9789 /* showcontrolhandler.h in Headers */,
 				958B74171698D5B600ED9789 /* smpte.h in Headers */,
 				958B74181698D5B600ED9789 /* song.h in Headers */,
 				958B74191698D5B600ED9789 /* sysex.h in Headers */,
@@ -2944,7 +2914,6 @@
 				95D097C714B3A80A006AC411 /* ptr_vector.cpp in Sources */,
 				958B73431698D4D100ED9789 /* SongPropertiesDialog.cpp in Sources */,
 				958B73E11698D5B600ED9789 /* project.mak in Sources */,
-				958B73E21698D5B600ED9789 /* jdksmidi_advancedsequencer.cpp in Sources */,
 				958B73E31698D5B600ED9789 /* jdksmidi_driver.cpp in Sources */,
 				958B73E41698D5B600ED9789 /* jdksmidi_driverdump.cpp in Sources */,
 				958B73E51698D5B600ED9789 /* jdksmidi_edittrack.cpp in Sources */,
@@ -2964,8 +2933,6 @@
 				958B73F31698D5B600ED9789 /* jdksmidi_process.cpp in Sources */,
 				958B73F41698D5B600ED9789 /* jdksmidi_queue.cpp in Sources */,
 				958B73F51698D5B600ED9789 /* jdksmidi_sequencer.cpp in Sources */,
-				958B73F61698D5B600ED9789 /* jdksmidi_showcontrol.cpp in Sources */,
-				958B73F71698D5B600ED9789 /* jdksmidi_showcontrolhandler.cpp in Sources */,
 				958B73F81698D5B600ED9789 /* jdksmidi_smpte.cpp in Sources */,
 				958B73F91698D5B600ED9789 /* jdksmidi_sysex.cpp in Sources */,
 				958B73FA1698D5B600ED9789 /* jdksmidi_tempo.cpp in Sources */,
@@ -3117,7 +3084,6 @@
 				95D097C814B3A80A006AC411 /* ptr_vector.cpp in Sources */,
 				958B73451698D4D100ED9789 /* SongPropertiesDialog.cpp in Sources */,
 				958B741F1698D5B600ED9789 /* project.mak in Sources */,
-				958B74201698D5B600ED9789 /* jdksmidi_advancedsequencer.cpp in Sources */,
 				958B74211698D5B600ED9789 /* jdksmidi_driver.cpp in Sources */,
 				958B74221698D5B600ED9789 /* jdksmidi_driverdump.cpp in Sources */,
 				958B74231698D5B600ED9789 /* jdksmidi_edittrack.cpp in Sources */,
@@ -3137,8 +3103,6 @@
 				958B74311698D5B600ED9789 /* jdksmidi_process.cpp in Sources */,
 				958B74321698D5B600ED9789 /* jdksmidi_queue.cpp in Sources */,
 				958B74331698D5B600ED9789 /* jdksmidi_sequencer.cpp in Sources */,
-				958B74341698D5B600ED9789 /* jdksmidi_showcontrol.cpp in Sources */,
-				958B74351698D5B600ED9789 /* jdksmidi_showcontrolhandler.cpp in Sources */,
 				958B74361698D5B600ED9789 /* jdksmidi_smpte.cpp in Sources */,
 				958B74371698D5B600ED9789 /* jdksmidi_sysex.cpp in Sources */,
 				958B74381698D5B600ED9789 /* jdksmidi_tempo.cpp in Sources */,

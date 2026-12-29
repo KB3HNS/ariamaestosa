@@ -1,0 +1,86 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (${{ matrix.renderer }}, ${{ matrix.config }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [wxwidgets, opengl]
+        config: [debug, release]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ scons pkg-config xvfb xauth \
+            libwxgtk3.2-dev libwxgtk-webview3.2-dev \
+            libasound2-dev libglib2.0-dev libgl-dev libglu1-mesa-dev
+
+      # SConstruct exits with 0 on some errors, so check that there is an executable
+      - name: Build
+        run: |
+          scons config=${{ matrix.config }} renderer=${{ matrix.renderer }} -j"$(nproc)"
+          test -x Aria
+
+      # The tests are only compiled into debug builds
+      - name: Unit tests
+        if: matrix.config == 'debug'
+        run: xvfb-run -a .github/run-utests.sh
+
+  macos:
+    name: macOS (${{ matrix.renderer }}, debug)
+    runs-on: macos-26
+    timeout-minutes: 45
+    # The macOS port needs work (it still uses QTKit, which Apple removed).
+    # Remove this line once it builds, so that failures are noticed.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [wxwidgets, opengl]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: brew install scons wxwidgets@3.2
+
+      # -k : keep going, to see the errors of all files at once
+      - name: Build
+        run: |
+          set -o pipefail
+          scons -k config=debug renderer=${{ matrix.renderer }} WXCONFIG=wx-config-3.2 \
+            -j"$(sysctl -n hw.ncpu)" 2>&1 | tee build.log
+          test -x Aria
+
+      - name: Summarize errors
+        if: failure()
+        run: |
+          [ -f build.log ] || exit 0
+          {
+            echo '```'
+            grep -E 'error:|not found|Undefined symbols' build.log | sort -u | head -n 100 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Unit tests
+        run: .github/run-utests.sh

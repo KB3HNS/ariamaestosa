@@ -116,10 +116,10 @@ bool MidiContext::openDevice(bool launchSoftSynth)
 
                 psCommand = wxT("ps x --cols 255 | grep ") + FLUIDSYNTH_COMMAND;
                 commandOutput = popen(psCommand.mb_str(), "r");
-                memset(output,0,256);
                 if (commandOutput != NULL)
                 {
-                    fread(output, 1, 255, commandOutput);
+                    const size_t bytesRead = fread(output, 1, sizeof(output) - 1, commandOutput);
+                    output[bytesRead] = '\0';
                     outputString = wxString::FromUTF8(output);
                     pclose(commandOutput);
                     
