@@ -439,7 +439,7 @@
       <CustomBuild Enabled="yes">
         <RebuildCommand/>
         <CleanCommand/>
-        <BuildCommand>python scons/scons.py config=debug</BuildCommand>
+        <BuildCommand>scons config=debug</BuildCommand>
         <PreprocessFileCommand/>
         <SingleFileCommand/>
         <MakefileGenerationCommand/>
@@ -487,7 +487,7 @@
       <CustomBuild Enabled="yes">
         <RebuildCommand/>
         <CleanCommand/>
-        <BuildCommand>python scons/scons.py config=release</BuildCommand>
+        <BuildCommand>scons config=release</BuildCommand>
         <PreprocessFileCommand/>
         <SingleFileCommand/>
         <MakefileGenerationCommand/>
@@ -537,7 +537,7 @@
       <CustomBuild Enabled="yes">
         <RebuildCommand/>
         <CleanCommand/>
-        <BuildCommand>C:\Python27\python.exe scons/scons.py config=debug WX_HOME=C:\wxWidgets-3.1.2 renderer=opengl -j3</BuildCommand>
+        <BuildCommand>scons config=debug WX_HOME=C:\wxWidgets-3.1.2 renderer=opengl -j3</BuildCommand>
         <PreprocessFileCommand/>
         <SingleFileCommand/>
         <MakefileGenerationCommand/>
@@ -585,7 +585,7 @@
       <CustomBuild Enabled="yes">
         <RebuildCommand/>
         <CleanCommand/>
-        <BuildCommand>C:\Python27\python.exe scons/scons.py config=release WX_HOME=C:\wxWidgets-3.0.1
+        <BuildCommand>scons config=release WX_HOME=C:\wxWidgets-3.0.1
 </BuildCommand>
         <PreprocessFileCommand/>
         <SingleFileCommand/>

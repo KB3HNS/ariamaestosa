@@ -25,7 +25,18 @@ Aria Maestosa is a MIDI sequencer and editor written in C++ with wxWidgets.
 
 ## Building
 
-Use the **system** `scons`. Do not use the bundled copy in `scons/` (`scons-local-1.3.0`). It needs Python 2 and no longer works.
+The build needs `scons` with **Python 3**. It is not included in the repo. Install it in one of these ways:
+
+```sh
+sudo apt-get install scons          # Debian and Ubuntu (on macOS: brew install scons)
+
+# or with pip, in a virtual environment (needs the python3-venv package on Debian and Ubuntu)
+python3 -m venv .venv
+source .venv/bin/activate           # again in every new terminal
+pip install scons
+```
+
+`.venv` in the repo root is ignored by git and by `SConstruct`, so keep that name. Then build with:
 
 ```sh
 scons config=debug -j$(nproc)     # debug build (what the VS Code build task runs)

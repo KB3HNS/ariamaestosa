@@ -1,0 +1,66 @@
+# Kept apart from the Linux build, because macOS runners are scarce and jobs can wait for a long time.
+#
+# This is expected to fail until the macOS port is updated: it still uses QTKit, which Apple removed.
+# The errors are listed on the summary page of the run.
+name: macOS
+
+on:
+  # By hand: this only works once this file is on the default branch
+  workflow_dispatch:
+    inputs:
+      renderer:
+        description: Renderer
+        type: choice
+        options: [opengl, wxwidgets]
+        default: opengl
+  # On any branch, but only when the macOS code changes
+  push:
+    paths:
+      - .github/workflows/macos.yml
+      - Src/Midi/Players/Mac/**
+      - Src/GUI/Machelper.*
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # There are no inputs when the run was not started by hand. OpenGL is the default on macOS.
+  RENDERER: ${{ inputs.renderer || 'opengl' }}
+
+jobs:
+  macos:
+    name: macOS (debug)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: brew install scons wxwidgets@3.2
+
+      # -k : keep going, to see the errors of all files at once
+      - name: Build
+        run: |
+          set -o pipefail
+          scons -k config=debug renderer="$RENDERER" WXCONFIG=wx-config-3.2 \
+            -j"$(sysctl -n hw.ncpu)" 2>&1 | tee build.log
+
+      - name: Summarize errors
+        if: failure()
+        run: |
+          [ -f build.log ] || exit 0
+          {
+            echo "Renderer: $RENDERER"
+            echo '```'
+            grep -E 'error:|not found|Undefined symbols' build.log | sort -u | head -n 100 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Unit tests
+        run: .github/run-utests.sh

@@ -46,11 +46,55 @@
 </p>
 
 <ul>
-    <li> <a href="http://www.scons.org/">scons</a> (included in the Aria source tree so you don't need to get it separately)</li>
+    <li> <a href="http://www.scons.org/">scons</a> with Python 3. It is no longer included in the Aria source tree, see
+    <a href="#scons">Installing scons</a></li>
     <li> Under the OSX subdirectory, a Xcode project is available; not that you will need to run <tt>./configure.sh</tt> first in the same directory to generate
     the appropriate files (note that the scons build system does work on OSX so you do not <i>need</i> to use Xcode if you're on mac)</li>
     <li> You can also build with your favorite IDE/build system, but you'll then need to set up things yourself.</li>
 </ul>
+
+<p>
+    <br/><br/>
+</p>
+
+<h2 id="scons">Installing scons</h2>
+
+<p>
+    Aria is built with a current version of scons, which runs on Python 3. Python 2 is not supported anymore. Use <b>one</b> of these
+    methods, then check with <tt>scons --version</tt> that it works.
+</p>
+
+<p>
+    <b>From your system's packages</b> (the simplest way)<br/><br/>
+    On Debian and Ubuntu :<br/><br/>
+    <span class="code">
+    sudo apt-get install scons
+    </span>
+    <br/><br/>
+    On OS X, with <a href="https://brew.sh/">Homebrew</a> :<br/><br/>
+    <span class="code">
+    brew install scons
+    </span>
+</p>
+
+<p>
+    <b>With pip, in a virtual environment</b> (if your system has no scons package, or if it is too old)<br/><br/>
+    On Linux and OS X, from the Aria source directory (on Debian and Ubuntu, first run <tt>sudo apt-get install python3-venv</tt>) :<br/><br/>
+    <span class="code">
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install scons
+    </span>
+    <br/><br/>
+    On Windows :<br/><br/>
+    <span class="code">
+    py -3 -m venv .venv
+    .venv\Scripts\activate
+    pip install scons
+    </span>
+    <br/><br/>
+    The environment needs to be activated again in every new terminal. Keep the name <tt>.venv</tt>, since the build ignores that directory.
+</p>
 
 <p>
     <br/><br/>
@@ -105,9 +149,15 @@
 </script>
 
 <p>
-    You will need Python, Alsa (including -dev packages if your distro uses them), wxGTK (wxWidgets), OpenGL (if you wish to use the OpenGL
+    You will need Python 3, <a href="#scons">scons</a>, Alsa (including -dev packages if your distro uses them), wxGTK (wxWidgets), OpenGL (if you wish to use the OpenGL
     renderer, and also get -dev packages if any), gcc/g++ (build-essential in Ubuntu). For midi playback, you will need a softsynth like Fluidsynth
     or Timidity plus a soundbank (more info below)
+</p>
+<p>
+    On Ubuntu 24.04, this command installs everything that is needed to build with either renderer :<br/><br/>
+    <span class="code">
+    sudo apt-get install build-essential scons pkg-config libwxgtk3.2-dev libwxgtk-webview3.2-dev libasound2-dev libglib2.0-dev libgl-dev libglu1-mesa-dev
+    </span>
 </p>
 <p>
     <b>Installing wxWidgets : </b> You can simply download wxWidgets 3.0 from your distribution's repositories. It needs OpenGL support enabled if
@@ -142,8 +192,7 @@
 </script>
 
 <p>
-    Install MinGW. You'll need Python if you wish to use the scons build system (and update your PATH env variable if you wish to
-    invoke python from the terminal without using the full path).
+    Install MinGW. You'll need Python 3 and <a href="#scons">scons</a> if you wish to use the scons build system.
 </p>
 
 <p>
@@ -182,12 +231,12 @@
 
 <p>
     <span class="code">
-    python scons/scons.py CXXFLAGS="-mmacosx-version-min=10.7" -j2 LDFLAGS="-stdlib=libstdc++"
+    scons CXXFLAGS="-mmacosx-version-min=10.7" -j2 LDFLAGS="-stdlib=libstdc++"
     </span>
 </p>
 
 <p>
-    This will do a release build with default wxWidgets. Issue <i>python scons/scons.py --help</i> for a summary of all possible options,
+    This will do a release build with default wxWidgets. Issue <i>scons --help</i> for a summary of all possible options,
     like to get a debug build or to use a different wxWidgets build.
 </p>
 
@@ -209,12 +258,12 @@
 
 <p>
     <span class="code">
-    python scons/scons.py
+    scons
     </span>
 </p>
 
 <p>
-    This will do a release build with default wxWidgets. Issue <i>python scons/scons.py --help</i> for a summary of all possible options,
+    This will do a release build with default wxWidgets. Issue <i>scons --help</i> for a summary of all possible options,
     like to get a debug build or to use a different wxWidgets build.
 </p>
 
@@ -237,7 +286,7 @@
 
 <p>
     <span class="code">
-    python.exe scons/scons.py renderer="wxwidgets" WX_HOME="C:\dependencies\wxWidgets-2.9.5"
+    scons renderer="wxwidgets" WX_HOME="C:\dependencies\wxWidgets-2.9.5"
     </span>
 </p>
 
@@ -267,7 +316,7 @@
     <br/><br/>
     
     <span class="code">
-    python scons/scons.py install
+    scons install
     </span>
 </p>
 
@@ -308,7 +357,7 @@
 
     <br/><br/>
     <span class="code">
-    python scons/scons.py install
+    scons install
     </span>
     <br/><br/>
 
@@ -316,7 +365,7 @@
 
     <br/><br/>
     <span class="code">
-    python scons/scons.py install prefix=/usr/
+    scons install prefix=/usr/
     </span>
     <br/><br/>
     
@@ -324,7 +373,7 @@
     
     <br/><br/>
     <span class="code">
-    python scons/scons.py uninstall prefix=/usr
+    scons uninstall prefix=/usr
     </span>
     <br/><br/>
     
