@@ -32,3 +32,26 @@
 
 2011 February 23: Vadim Madgazin's contribution was noted by markers VRM in the code of library.
      All markers are removed by author.
+
+
+Changes made in Aria Maestosa's copy
+====================================
+
+The entries below only apply to the copy of the library that is included in Aria Maestosa.
+See the git history of Aria Maestosa for the details.
+
+2012 November 6: Updated to the latest upstream version. This is the last update from upstream.
+
+2012 - 2016: Fixed an unused variable warning and an infinite loop when reading invalid files,
+     more detailed errors when reading and writing files, disabled the Win32 driver
+
+2026 December 29: The library is now maintained as part of Aria Maestosa. It compiles without
+     warnings with GCC 13 (-Wall -Wextra, C++17).
+     - Removed the AdvancedSequencer class, which Aria does not use
+       (advancedsequencer.h, jdksmidi_advancedsequencer.cpp).
+       It overflowed a buffer when reading long marker texts.
+     - Removed MIDI Show Control, which Aria does not use
+       (showcontrol.h, showcontrolhandler.h, jdksmidi_showcontrol.cpp, jdksmidi_showcontrolhandler.cpp).
+       A missing "break" made SET_CLOCK also run OPEN_Q_LIST.
+     - Removed the "register" keyword, which C++17 does not allow
+       (jdksmidi_file.cpp, jdksmidi_filewrite.cpp).

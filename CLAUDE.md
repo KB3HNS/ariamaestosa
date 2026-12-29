@@ -103,7 +103,11 @@ namespace TestMyFeature      // keeps the test class name from clashing with oth
   - `Renderers/`: the OpenGL and wxWidgets drawing back ends
   - `Printing/`: score and tablature printing
   - `IO/`: file loading and saving
-- `libjdkmidi/`, `rtmidi/`, `irrXML/`: bundled third-party libraries. Avoid changing them.
+- `libjdkmidi/`: a **locally modified** copy of libjdkmidi (jdksmidi), maintained as part of Aria. The original is no longer maintained.
+  - It is fine to fix the library or to remove code that Aria doesn't use. Never overwrite it with an upstream version.
+  - Record every change in the Aria section of `libjdkmidi/CHANGELOG.txt`.
+  - Put its unit tests in `Src/Midi/JdkMidiTests.cpp`, so that the library doesn't depend on Aria.
+- `rtmidi/`, `irrXML/`: bundled third-party libraries. Avoid changing them.
 - `Resources/`: runtime data files (installed to `share/Aria`)
 - `international/`: translations (`.po` and `.mo` files)
 - `OSX/`, `win32/`, `Freedesktop/`: platform packaging
