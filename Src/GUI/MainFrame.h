@@ -57,12 +57,14 @@ class wxTimerEvent;
 class wxWorkaroundSpinCtrl : public wxTextCtrl
 {
     int min, max;
+    int increment;
 public:
     wxWorkaroundSpinCtrl(wxWindow* parent, int id, const wxString& value, const wxPoint& point, const wxSize& size, long style=0)
     : wxTextCtrl(parent, id, value, point, wxSize(45, -1), style/*, wxIntegerValidator<int>()*/)
     {
         min = 0;
         max = 300;
+        increment = 1;
         //dynamic_cast<wxIntegerValidator<int>*>(GetValidator())->SetRange(min, max);
         this->Connect(this->GetId(), wxEVT_KILL_FOCUS, wxFocusEventHandler(wxWorkaroundSpinCtrl::onKillFocus), 0, this);
     }
@@ -72,6 +74,11 @@ public:
         min = a;
         max = b;
         //dynamic_cast<wxIntegerValidator<int>*>(GetValidator())->SetRange(a, b);
+    }
+    
+    void SetIncrement(int inc)
+    {
+        increment = inc;
     }
     
     void SetValue(int val)
@@ -86,13 +93,13 @@ public:
     
     void up(wxSpinEvent& evt)
     {
-        int v = GetValue() + 1;
+        int v = GetValue() + increment;
         if (v <= max) 
             SetValue(v);
     }
     void down(wxSpinEvent& evt)
     {
-        int v = GetValue() - 1;
+        int v = GetValue() - increment;
         if (v >= min) 
             SetValue(v);
     }
@@ -143,6 +150,7 @@ namespace AriaMaestosa
         LOOP_CLICKED,
         TEMPO,
         ZOOM,
+        VERTICAL_ZOOM,
         LENGTH,
         BEGINNING,
         LOOP_END_MEASURE,
@@ -330,6 +338,7 @@ namespace AriaMaestosa
         wxTextCtrl* m_loop_end_measure;
         SPINNER_CLASS* m_song_length;
         SPINNER_CLASS* m_display_zoom;
+        SPINNER_CLASS* m_vertical_zoom;
         wxTextCtrl* m_tempo_ctrl;
 
         wxMenuBar* m_menu_bar;
@@ -459,6 +468,11 @@ namespace AriaMaestosa
         void zoomChanged(wxSpinEvent& evt);
         void songLengthTextChanged(wxCommandEvent& evt);
         void zoomTextChanged(wxCommandEvent& evt);
+        void verticalZoomChanged(wxSpinEvent& evt);
+        void verticalZoomTextChanged(wxCommandEvent& evt);
+        
+        /** @brief Change the vertical zoom of the current sequence, if the given percentage is in the valid range */
+        void setVerticalZoom(const int percent);
         void timeSigClicked(wxCommandEvent& evt);
         void toolButtonClicked(wxCommandEvent& evt);
         //void measureDenomChanged(wxCommandEvent& evt);

@@ -115,7 +115,12 @@ namespace AriaMaestosa
         int m_height;
         
         bool m_selecting;
+        
+        /** height in pixels of each "level" or "step", with the vertical zoom applied */
         int  m_y_step;
+        
+        /** height in pixels of each step when the vertical zoom is 100%, or 0 if this editor doesn't zoom */
+        int  m_base_y_step;
         
         float m_relative_height;
         
@@ -150,9 +155,16 @@ namespace AriaMaestosa
         
         /** 
          * @brief in Aria, most editors (but ControlEditor) are organised as a vertical grid.
-         * this method tells Editor what is the height of each "level" or "step".
+         * this method tells Editor what is the height of each "level" or "step" when the vertical zoom is
+         * 100%. Editors that call it follow the vertical zoom of the sequence, the others ignore it.
          */
-        void setYStep(const int height);
+        void setZoomableYStep(const int height);
+        
+        /**
+          * @return how far down this editor can be scrolled, in pixels; 0 if everything fits.
+          * To be implemented by editors that call setZoomableYStep.
+          */
+        virtual int getMaxYScrollInPixels() { return 0; }
         
         void setPaleLineColor();
         void setStrongLineColor();
@@ -182,6 +194,14 @@ namespace AriaMaestosa
         Sequence*       getSequence      () { return m_sequence;        }
         GraphicalTrack* getGraphicalTrack() { return m_graphical_track; }
         
+        /** @brief Update the height of steps to the vertical zoom of the sequence, without moving away from
+          *        what is at the center of the editor. Does nothing in editors that don't zoom. */
+        void applyVerticalZoom();
+        
+        /** @return the height of a step of 'base_step' pixels, at the given vertical zoom */
+        static int zoomYStep(const int base_step, const int zoom_percent);
+        
+        int   getYStep() const               { return m_y_step; }
         float getScrollbarPosition() const   { return m_sb_position; }
         void  setScrollbarPosition(float sb) { m_sb_position = sb; }
         

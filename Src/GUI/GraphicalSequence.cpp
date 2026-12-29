@@ -37,6 +37,7 @@ GraphicalSequence::GraphicalSequence(Sequence* s) : m_name_renderer(s->getNameMo
     m_measure_bar           = new MeasureBar(s->getMeasureData(), this);
     m_zoom                  = (128.0/(s->ticksPerQuarterNote()*4));
     m_zoom_percent          = 100;
+    m_vertical_zoom_percent = 100;
     m_dock_height           = 0;
     m_maximize_track_mode   = false;
     m_x_scroll_in_pixels    = 0;
@@ -326,6 +327,22 @@ void GraphicalSequence::setZoom(int zoom)
 
 // ----------------------------------------------------------------------------------------------------------
 
+void GraphicalSequence::setVerticalZoom(int percent)
+{
+    if (percent < MIN_VERTICAL_ZOOM) percent = MIN_VERTICAL_ZOOM;
+    if (percent > MAX_VERTICAL_ZOOM) percent = MAX_VERTICAL_ZOOM;
+    
+    m_vertical_zoom_percent = percent;
+    
+    const int count = m_gtracks.size();
+    for (int n=0; n<count; n++)
+    {
+        m_gtracks[n].onVerticalZoomChanged();
+    }
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
 int GraphicalSequence::getTotalHeight() const
 {
     
@@ -570,6 +587,7 @@ void GraphicalSequence::saveToFile(wxFileOutputStream& fileout)
     writeData(wxT("<seqview xscroll=\"") + to_wxString(m_x_scroll_in_pixels) +
               wxT("\" yscroll=\"")       + to_wxString(y_scroll) +
               wxT("\" zoom=\"")          + to_wxString(m_zoom_percent) +
+              wxT("\" vzoom=\"")         + to_wxString(m_vertical_zoom_percent) +
               wxT("\">\n"), fileout);
     
     m_sequence->saveToFile(fileout);
@@ -658,6 +676,11 @@ bool GraphicalSequence::readFromFile(irr::io::IrrXMLReader* xml)
                         y_scroll = 0;
                     }
                     
+                    // Set now, before the tracks are read, because the scrolling saved for each editor is
+                    // relative to the zoomed height. Files made by older versions don't have this attribute.
+                    const char* vzoom_c = xml->getAttributeValue("vzoom");
+                    setVerticalZoom( vzoom_c != NULL ? atoi(vzoom_c) : 100 );
+                    
                     const char* zoom_c = xml->getAttributeValue("zoom");
                     if (zoom_c != NULL)
                     {
@@ -721,3 +744,213 @@ bool GraphicalSequence::readFromFile(irr::io::IrrXMLReader* xml)
 
 // ----------------------------------------------------------------------------------------------------------
 
+// ------------------------------------------------ UNIT TESTS ----------------------------------------------
+// ----------------------------------------------------------------------------------------------------------
+
+#include "Editors/DrumEditor.h"
+#include "Editors/GuitarEditor.h"
+#include "Editors/KeyboardEditor.h"
+#include "Editors/ScoreEditor.h"
+#include "GUI/ImageProvider.h"
+#include "UnitTest.h"
+#include "UnitTestUtils.h"
+
+#include <wx/filename.h>
+#include <wx/image.h>
+#include <wx/wfstream.h>
+
+namespace TestVerticalZoom
+{
+    using namespace AriaMaestosa;
+    
+    UNIT_TEST( TestScoreNoteHitArea )
+    {
+        // not zoomed: note heads are higher than levels
+        require(    ScoreEditor::isOnNote(-4, 5, 4, 5), "top of the note head");
+        require(not ScoreEditor::isOnNote(-5, 5, 4, 5), "above the note head");
+        require(    ScoreEditor::isOnNote( 5, 5, 4, 5), "bottom of the note head");
+        require(not ScoreEditor::isOnNote( 6, 5, 4, 5), "below the note head");
+        
+        // zoomed: the whole level, and nothing of the next ones
+        require(    ScoreEditor::isOnNote(-10, 20, 4, 5), "top of the level");
+        require(not ScoreEditor::isOnNote(-11, 20, 4, 5), "previous level");
+        require(    ScoreEditor::isOnNote(  9, 20, 4, 5), "bottom of the level");
+        require(not ScoreEditor::isOnNote( 10, 20, 4, 5), "next level");
+    }
+    
+    UNIT_TEST( TestZoomedStep )
+    {
+        require_e(Editor::zoomYStep(5, 100),  ==, 5,  "no zoom");
+        require_e(Editor::zoomYStep(5, 120),  ==, 6,  "each step of the zoom control changes the smallest step");
+        require_e(Editor::zoomYStep(5, 500),  ==, 25, "largest zoom");
+        require_e(Editor::zoomYStep(10, 250), ==, 25, "other base step");
+    }
+    
+#ifdef RENDERER_WXWIDGETS
+    // creating tracks needs images, and with the OpenGL renderer they can't be loaded without a window
+    
+    const int EDITOR_Y = 50;
+    const int EDITOR_H = 200;
+    
+    /** A sequence with one track, and the editors of that track */
+    struct Fixture
+    {
+        OwnerPtr<GraphicalSequence> m_gseq;
+        TestSequenceProvider m_provider;
+        Track* m_track;
+        GraphicalTrack* m_gtrack;
+        
+        Fixture() : m_gseq( new GraphicalSequence(new Sequence(NULL, NULL, NULL, NULL, false)) ),
+                    m_provider( m_gseq->getModel() )
+        {
+            if (not ImageProvider::imagesLoaded())
+            {
+                // unit tests run before the application sets this up
+                if (wxImage::FindHandler(wxBITMAP_TYPE_PNG) == NULL) wxInitAllImageHandlers();
+                ImageProvider::loadImages();
+            }
+            
+            AriaMaestosa::setCurrentSequenceProvider(&m_provider);
+            m_track = m_gseq->getModel()->addTrack();
+            m_gtrack = m_gseq->getGraphicsFor(m_track);
+            
+            const NotationType types[] = { KEYBOARD, SCORE, GUITAR, DRUM, CONTROLLER };
+            for (int n=0; n<5; n++)
+            {
+                m_gtrack->getEditorFor(types[n])->updatePosition(EDITOR_Y, EDITOR_Y + EDITOR_H, 800, EDITOR_H);
+            }
+        }
+        
+        KeyboardEditor* keyboard() { return m_gtrack->getKeyboardEditor(); }
+        ScoreEditor*    score()    { return m_gtrack->getScoreEditor();    }
+        GuitarEditor*   guitar()   { return m_gtrack->getGuitarEditor();   }
+    };
+    
+    UNIT_TEST( TestOnlyNoteEditorsZoom )
+    {
+        Fixture f;
+        require_e(f.keyboard()->getYStep(), ==, 10, "default keyboard step");
+        require_e(f.score()->getYStep(),    ==, 5,  "default score step");
+        require_e(f.guitar()->getYStep(),   ==, 10, "default tablature step");
+        
+        const float horizontal = f.m_gseq->getZoom();
+        f.m_gseq->setVerticalZoom(300);
+        require_e(f.keyboard()->getYStep(), ==, 30, "zoomed keyboard step");
+        require_e(f.score()->getYStep(),    ==, 15, "zoomed score step");
+        require_e(f.guitar()->getYStep(),   ==, 30, "zoomed tablature step");
+        require_e(f.m_gtrack->getEditorFor(DRUM)->getYStep(),       ==, 10, "drums don't zoom");
+        require_e(f.m_gtrack->getEditorFor(CONTROLLER)->getYStep(), ==, 10, "controllers don't zoom");
+        require_e(f.m_gseq->getZoom(), ==, horizontal, "horizontal zoom is independent");
+        
+        // tracks added later must be like the others
+        Track* added = f.m_gseq->getModel()->addTrack();
+        require_e(f.m_gseq->getGraphicsFor(added)->getScoreEditor()->getYStep(), ==, 15, "step in a new track");
+        
+        f.m_gseq->setVerticalZoom(100);
+        require_e(f.score()->getYStep(), ==, 5, "back to the default step");
+    }
+    
+    UNIT_TEST( TestZoomIsKeptInRange )
+    {
+        Fixture f;
+        f.m_gseq->setVerticalZoom(0);
+        require_e(f.m_gseq->getVerticalZoomInPercent(), ==, 100, "too small");
+        f.m_gseq->setVerticalZoom(10000);
+        require_e(f.m_gseq->getVerticalZoomInPercent(), ==, 500, "too large");
+    }
+    
+    UNIT_TEST( TestZoomKeepsCenter )
+    {
+        Fixture f;
+        Editor* editors[] = { f.keyboard(), f.score() };
+        for (int e=0; e<2; e++)
+        {
+            Editor* editor = editors[e];
+            f.m_gseq->setVerticalZoom(100);
+            editor->setScrollbarPosition(0.4f);
+            const float before = (editor->getYScrollInPixels() + EDITOR_H/2.0f) / editor->getYStep();
+            
+            for (int zoom=120; zoom<=500; zoom+=20)
+            {
+                f.m_gseq->setVerticalZoom(zoom);
+                const float after = (editor->getYScrollInPixels() + EDITOR_H/2.0f) / editor->getYStep();
+                require(fabsf(after - before) < 1.0f, "the same row stays at the center");
+            }
+        }
+    }
+    
+    /** The point of zooming: the whole height of a zoomed row gives the same note */
+    UNIT_TEST( TestAddNoteWhenZoomed )
+    {
+        Fixture f;
+        f.m_gseq->setVerticalZoom(400);
+        
+        // keyboard
+        KeyboardEditor* keyboard = f.keyboard();
+        const int row = keyboard->getYScrollInPixels()/40 + 2;
+        const int row_y = EDITOR_Y + row*40 - keyboard->getYScrollInPixels();
+        keyboard->addNote(0,   100, row_y);
+        keyboard->addNote(200, 300, row_y + 39);
+        keyboard->addNote(400, 500, row_y + 40);
+        require_e(f.m_track->getNoteAmount(), ==, 3, "notes added in the keyboard editor");
+        require_e(f.m_track->getNotePitchID(0), ==, row,     "top of the row");
+        require_e(f.m_track->getNotePitchID(1), ==, row,     "bottom of the row");
+        require_e(f.m_track->getNotePitchID(2), ==, row + 1, "next row");
+        
+        // score
+        ScoreEditor* score = f.score();
+        const int level = score->getScoreMidiConverter()->getScoreCenterCLevel();
+        const int center = score->levelToCenterY(level);
+        const int pitch = score->getScoreMidiConverter()->levelToNote(level);
+        score->addNote(600,  700,  center - 10);
+        score->addNote(800,  900,  center + 9);
+        score->addNote(1000, 1100, center + 10);
+        require_e(f.m_track->getNoteAmount(), ==, 6, "notes added in the score editor");
+        require_e(f.m_track->getNotePitchID(3), ==, pitch, "top of the level");
+        require_e(f.m_track->getNotePitchID(4), ==, pitch, "bottom of the level");
+        require_e(f.m_track->getNotePitchID(5), !=, pitch, "next level");
+    }
+    
+    UNIT_TEST( TestTablatureStrings )
+    {
+        Fixture f;
+        GuitarEditor* guitar = f.guitar();
+        require_e(guitar->stringToY(0), ==, EDITOR_Y + 17,      "first string when not zoomed");
+        require_e(guitar->stringToY(5), ==, EDITOR_Y + 17 + 50, "last string when not zoomed");
+        require_e(guitar->getMaxYScrollInPixels(), ==, 0, "all strings fit, no scrolling");
+        
+        f.m_gseq->setVerticalZoom(500);
+        require(guitar->getMaxYScrollInPixels() > 0, "strings don't fit anymore");
+        guitar->setScrollbarPosition(1.0f);
+        const int last = guitar->stringToY(5);
+        require(last > EDITOR_Y and last + 25 <= EDITOR_Y + EDITOR_H, "last string can be scrolled into view");
+        require_e(guitar->getStringAtY(last - 24), ==, 5, "above the last string");
+        require_e(guitar->getStringAtY(last + 24), ==, 5, "below the last string");
+        require_e(guitar->getStringAtY(last - 26), ==, 4, "nearer to the previous string");
+        guitar->setScrollbarPosition(0.0f);
+        require(guitar->stringToY(0) - 25 >= EDITOR_Y, "first string can be scrolled into view");
+    }
+    
+    /** Without tracks, because saving them requires the main window */
+    UNIT_TEST( TestSaveAndLoad )
+    {
+        const wxString path = wxFileName::CreateTempFileName(wxT("aria_vzoom"));
+        
+        OwnerPtr<GraphicalSequence> saved( new GraphicalSequence(new Sequence(NULL, NULL, NULL, NULL, false)) );
+        saved->setVerticalZoom(240);
+        {
+            wxFileOutputStream out(path);
+            saved->saveToFile(out);
+        }
+        
+        OwnerPtr<GraphicalSequence> loaded( new GraphicalSequence(new Sequence(NULL, NULL, NULL, NULL, false)) );
+        irr::io::IrrXMLReader* xml = irr::io::createIrrXMLReader( path.mb_str() );
+        const bool success = loaded->readFromFile(xml);
+        delete xml;
+        wxRemoveFile(path);
+        
+        require(success, "file can be read");
+        require_e(loaded->getVerticalZoomInPercent(), ==, 240, "vertical zoom is loaded");
+    }
+#endif
+}

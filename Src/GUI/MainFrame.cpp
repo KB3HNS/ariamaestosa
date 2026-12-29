@@ -162,12 +162,15 @@ EVT_TEXT(LOOP_END_MEASURE, MainFrame::loopEndMeasureChanged)
 
 EVT_TEXT_ENTER(TEMPO, MainFrame::enterPressedInTopBar)
 EVT_TEXT_ENTER(BEGINNING, MainFrame::enterPressedInTopBar)
+EVT_TEXT_ENTER(VERTICAL_ZOOM, MainFrame::enterPressedInTopBar)
 
 EVT_SPINCTRL(LENGTH, MainFrame::songLengthChanged)
 EVT_SPINCTRL(ZOOM, MainFrame::zoomChanged)
+EVT_SPINCTRL(VERTICAL_ZOOM, MainFrame::verticalZoomChanged)
 
 EVT_TEXT(LENGTH, MainFrame::songLengthTextChanged)
 EVT_TEXT(ZOOM, MainFrame::zoomTextChanged)
+EVT_TEXT(VERTICAL_ZOOM, MainFrame::verticalZoomTextChanged)
 
 #ifdef NO_WX_TOOLBAR
 EVT_BUTTON(TOOL_BUTTON, MainFrame::toolButtonClicked)
@@ -776,6 +779,36 @@ void MainFrame::initToolbar()
     zoomSpinner->Bind(wxEVT_SPIN_UP, &wxWorkaroundSpinCtrl::up, m_display_zoom);
     zoomSpinner->Bind(wxEVT_SPIN_DOWN, &wxWorkaroundSpinCtrl::down, m_display_zoom);
 #endif
+
+    m_vertical_zoom = new SPINNER_CLASS(m_toolbar, VERTICAL_ZOOM, wxT("100"), wxDefaultPosition,
+    #if defined(__WXGTK__) || defined(__WXMSW__) || defined(__WXOSX_COCOA__)
+                           spinCtrlSize
+    #else
+                           wxDefaultSize
+    #endif
+                           , wxTE_PROCESS_ENTER);
+
+#if defined(__WXMSW__)
+    m_toolbar->AddSeparator();
+    m_toolbar->AddSeparator();
+#endif
+
+    m_vertical_zoom->SetRange(GraphicalSequence::MIN_VERTICAL_ZOOM, GraphicalSequence::MAX_VERTICAL_ZOOM);
+#if defined(__WXMAC__) || wxCHECK_VERSION(3,2,0)
+    m_vertical_zoom->SetIncrement(VERTICAL_ZOOM_INCREMENT);
+#endif
+    m_vertical_zoom->SetToolTip(_("Height of the notes in the keyboard, score and tablature editors"));
+
+    m_toolbar->add(m_vertical_zoom, _("Vertical zoom"));
+
+#ifdef __WXMAC__
+    wxSpinButton* verticalZoomSpinner;
+    m_toolbar->add(verticalZoomSpinner = new wxSpinButton(m_toolbar, wxID_ANY));
+    verticalZoomSpinner->SetRange(0, 10000);
+    verticalZoomSpinner->SetValue(5000);
+    verticalZoomSpinner->Bind(wxEVT_SPIN_UP, &wxWorkaroundSpinCtrl::up, m_vertical_zoom);
+    verticalZoomSpinner->Bind(wxEVT_SPIN_DOWN, &wxWorkaroundSpinCtrl::down, m_vertical_zoom);
+#endif
     
     
     // seems broken for now
@@ -1275,6 +1308,7 @@ void MainFrame::updateTopBarAndScrollbarsForSequence(const GraphicalSequence* se
 
     // zoom
     m_display_zoom->SetValue( seq->getZoomInPercent() );
+    m_vertical_zoom->SetValue( seq->getVerticalZoomInPercent() );
 
 
     m_expanded_measures_menu_item->Check( measData->isExpandedMode() );
@@ -1522,6 +1556,39 @@ void MainFrame::zoomTextChanged(wxCommandEvent& evt)
 
     previousString = evt.GetString();
 
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+void MainFrame::setVerticalZoom(const int percent)
+{
+    if (getSequenceAmount() == 0) return;
+
+    if (changingValues) return; // discard events thrown because the computer changes values
+
+    // may be out of range when the user is still typing
+    if (percent < GraphicalSequence::MIN_VERTICAL_ZOOM or percent > GraphicalSequence::MAX_VERTICAL_ZOOM) return;
+
+    GraphicalSequence* gseq = getCurrentGraphicalSequence();
+    if (percent == gseq->getVerticalZoomInPercent()) return;
+
+    gseq->setVerticalZoom(percent);
+    Display::render();
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+void MainFrame::verticalZoomChanged(wxSpinEvent& evt)
+{
+    setVerticalZoom( m_vertical_zoom->GetValue() );
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+void MainFrame::verticalZoomTextChanged(wxCommandEvent& evt)
+{
+    // don't ask the control for its value, some platforms would correct the text while it is being typed
+    setVerticalZoom( atoi_u(evt.GetString()) );
 }
 
 // ----------------------------------------------------------------------------------------------------------

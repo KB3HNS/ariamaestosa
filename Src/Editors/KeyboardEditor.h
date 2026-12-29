@@ -69,6 +69,9 @@ namespace AriaMaestosa
         void setYScrollInPixels(int y);
         
         /** implemented from base class Editor's required interface */
+        virtual int getMaxYScrollInPixels();
+        
+        /** implemented from base class Editor's required interface */
         virtual NoteSearchResult noteAt(RelativeXCoord x, const int y, int& noteID);
         
         /** implemented from base class Editor's required interface */
@@ -111,7 +114,11 @@ namespace AriaMaestosa
         AriaColor m_gray_color;
         bool m_resizing_mode;
         
-        int m_octave_height;
+        /** @return the height of an octave in pixels, with the vertical zoom applied */
+        int getOctaveHeight() const;
+        
+        /** @return where to draw the name of a note, so that it is centered in a row that ends at 'bottom' */
+        int getNameY(const int bottom) const;
     
         wxString getNoteName(int pitchID, bool addOctave = true);
         void applyColor(AriaColor color);

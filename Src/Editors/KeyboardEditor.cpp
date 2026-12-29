@@ -82,11 +82,9 @@ KeyboardEditor::KeyboardEditor(GraphicalTrack* track) : Editor(track)
 //#define LARGE_FONTS
 
 #ifdef LARGE_FONTS
-    m_octave_height = 156;
-    m_y_step = 13; //m_octave_height/NOTE_COUNT;
+    setZoomableYStep( 13 );
 #else
-    m_octave_height = 120;
-    m_y_step = 10; //m_octave_height/NOTE_COUNT;
+    setZoomableYStep( 10 );
 #endif
     
     m_resizing_mode = false;
@@ -197,7 +195,7 @@ NoteSearchResult KeyboardEditor::noteAt(RelativeXCoord x, const int y, int& note
         const int x2 = m_graphical_track->getNoteEndInPixels(n)   - m_gsequence->getXScrollInPixels();
         const int y1 = m_track->getNotePitchID(n)*m_y_step + getEditorYStart() - getYScrollInPixels();
 
-        if (x_edit > x1 and x_edit < x2 and y > y1 and y < y1+12)
+        if (x_edit > x1 and x_edit < x2 and y > y1 and y < y1+m_y_step+2)
         {
             noteID = n;
 
@@ -254,14 +252,38 @@ void KeyboardEditor::selectNotesInRect(RelativeXCoord& mousex_current, int mouse
 
 int KeyboardEditor::getYScrollInPixels()
 {
-    return (int)( m_sb_position*(m_octave_height*11 - m_height - 20) );
+    return (int)( m_sb_position*getMaxYScrollInPixels() );
+}
+
+// -----------------------------------------------------------------------------------------------------------
+
+int KeyboardEditor::getMaxYScrollInPixels()
+{
+    // the last 2 rows of the 11 octaves are not used
+    return std::max(0, getOctaveHeight()*11 - 2*m_y_step - m_height);
+}
+
+// -----------------------------------------------------------------------------------------------------------
+
+int KeyboardEditor::getOctaveHeight() const
+{
+    return m_y_step*NOTE_COUNT;
+}
+
+// -----------------------------------------------------------------------------------------------------------
+
+int KeyboardEditor::getNameY(const int bottom) const
+{
+    // names have the same size at any zoom
+    return bottom - (m_y_step - m_base_y_step)/2;
 }
 
 // -----------------------------------------------------------------------------------------------------------
 
 void KeyboardEditor::setYScrollInPixels(int y)
 {
-    m_sb_position = float(y) / float(m_octave_height*11 - m_height - 20);
+    const int max_scroll = getMaxYScrollInPixels();
+    m_sb_position = (max_scroll > 0 ? float(y) / float(max_scroll) : 0.0f);
     if (m_sb_position > 1.0f) m_sb_position = 1.0f;
     else if (m_sb_position < 0.0f) m_sb_position = 0.0f;
 }
@@ -419,9 +441,11 @@ void KeyboardEditor::render(RelativeXCoord mousex_current, int mousey_current,
 
     // ------------------ draw lined background ----------------
 
-    int levelid = getYScrollInPixels()/m_y_step;
     const int yscroll = getYScrollInPixels();
-    const int last_note = ( yscroll + getYEnd() - getEditorYStart() )/m_y_step;
+    int levelid = yscroll/m_y_step;
+    
+    // include the row that is only partly visible at the bottom; there is key info for 131 rows
+    const int last_note = std::min( ( yscroll + getYEnd() - getEditorYStart() )/m_y_step + 1, 131 );
     const int editor_x1 = getEditorXStart();
     const int editor_x2 = getXEnd();
 
@@ -516,7 +540,7 @@ void KeyboardEditor::render(RelativeXCoord mousex_current, int mousey_current,
                 {
                     AriaRender::images();
                     applyInvertedColor(ariaColor);
-                    AriaRender::renderString(getNoteName(pitch), x+1, y, x2 + getEditorXStart()-1 - x);
+                    AriaRender::renderString(getNoteName(pitch), x+1, getNameY(y), x2 + getEditorXStart()-1 - x);
                 }
             }
         }
@@ -581,7 +605,7 @@ void KeyboardEditor::render(RelativeXCoord mousex_current, int mousey_current,
         {
             AriaRender::images();
             applyInvertedColor(ariaColor);
-            AriaRender::renderString(getNoteName(pitch), x+1, y2 + 1, x2 + getEditorXStart() - x + 1);
+            AriaRender::renderString(getNoteName(pitch), x+1, getNameY(y2 + 1), x2 + getEditorXStart() - x + 1);
         }
     }
 
@@ -631,7 +655,7 @@ void KeyboardEditor::render(RelativeXCoord mousex_current, int mousey_current,
        
                     AriaRender::renderString(getNoteName( (y2 - getEditorYStart() + getYScrollInPixels())/ m_y_step - 1 ),
                                              preview_x1 + getEditorXStart(), 
-                                             y2,
+                                             getNameY(y2),
                                              preview_x2 - preview_x1);
                                          
                     AriaRender::primitives();
@@ -708,9 +732,9 @@ void KeyboardEditor::render(RelativeXCoord mousex_current, int mousey_current,
     
     for (int g_octaveID=0; g_octaveID<11; g_octaveID++)
     {
-        int g_octave_y = g_octaveID*m_octave_height - getYScrollInPixels();
+        int g_octave_y = g_octaveID*getOctaveHeight() - getYScrollInPixels();
         
-        if (g_octave_y > -m_octave_height and g_octave_y < m_height + 20)
+        if (g_octave_y > -getOctaveHeight() and g_octave_y < m_height + 20)
         {
             const int keyboard_image_x = getEditorXStart() - NOTE_TRACK_WIDTH;
             
@@ -725,7 +749,7 @@ void KeyboardEditor::render(RelativeXCoord mousex_current, int mousey_current,
             // octave number
             AriaRender::images();
             AriaRender::color(0,0,0);
-            AriaRender::renderNumber(9-g_octaveID, 30, getEditorYStart()+1 + g_octave_y + m_octave_height/2);
+            AriaRender::renderNumber(9-g_octaveID, 30, getEditorYStart()+1 + g_octave_y + getOctaveHeight()/2);
             
         }//end if
     }//next
@@ -867,7 +891,7 @@ void KeyboardEditor::drawNoteTrack(int x, int y, bool focus)
     naturalNotesBackgroundColor = focus ? m_white_color : m_gray_color;
     AriaRender::primitives();
     applyColor(naturalNotesBackgroundColor);
-    AriaRender::bordered_rect(x, y, x + NOTE_TRACK_WIDTH, y + m_octave_height);
+    AriaRender::bordered_rect(x, y, x + NOTE_TRACK_WIDTH, y + getOctaveHeight());
     
     // Draw key rectangles
     alteredNotesIt = 1;
@@ -906,11 +930,11 @@ void KeyboardEditor::drawNoteTrack(int x, int y, bool focus)
     {
         if (displayFlatNotes)
         {
-            m_flat_notes_names.get(i - 60).render(x + NOTE_X_PADDING, y + (i-59)*m_y_step + NOTE_NAME_Y_POS_OFFSET);
+            m_flat_notes_names.get(i - 60).render(x + NOTE_X_PADDING, getNameY(y + (i-59)*m_y_step + NOTE_NAME_Y_POS_OFFSET));
         }
         else
         {
-            m_sharp_notes_names.get(i - 60).render(x + NOTE_X_PADDING, y + (i-59)*m_y_step + NOTE_NAME_Y_POS_OFFSET);
+            m_sharp_notes_names.get(i - 60).render(x + NOTE_X_PADDING, getNameY(y + (i-59)*m_y_step + NOTE_NAME_Y_POS_OFFSET));
         }
     
         isNoteAltered = not isNoteAltered;
@@ -949,7 +973,7 @@ void KeyboardEditor::drawMovedNote(int noteId, int x_step_move, int y_step_move,
 
         AriaRender::renderString(getNoteName(y + y_step_move),
                                  x1 + x_step_move + getEditorXStart(),
-                                 (y + y_step_move + 1)*m_y_step + 1 + getEditorYStart() - getYScrollInPixels(),
+                                 getNameY((y + y_step_move + 1)*m_y_step + 1 + getEditorYStart() - getYScrollInPixels()),
                                  x2 - x1 -1);
 
         AriaRender::primitives();
@@ -977,7 +1001,7 @@ void KeyboardEditor::drawResizedNote(int noteId, int x_step_resize, const AriaCo
 
         AriaRender::renderString(getNoteName(y),
                                  x1 + getEditorXStart(),
-                                 (y + 1)*m_y_step + 1 + getEditorYStart() - getYScrollInPixels(),
+                                 getNameY((y + 1)*m_y_step + 1 + getEditorYStart() - getYScrollInPixels()),
                                  std::max(0, x2 + x_step_resize - x1  -1));
 
         AriaRender::primitives();
@@ -1025,7 +1049,7 @@ NoteSearchResult KeyboardEditor::flownOverNoteAt(RelativeXCoord x, const int y, 
         
         const int y1 = m_track->getNotePitchID(n)*m_y_step + getEditorYStart() - getYScrollInPixels();
 
-        if (x_edit > x1 and x_edit < x2 and y > y1 and y < y1+12)
+        if (x_edit > x1 and x_edit < x2 and y > y1 and y < y1+m_y_step+2)
         {
             noteID = n;
             noteFound = true;

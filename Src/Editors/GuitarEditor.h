@@ -69,11 +69,16 @@ namespace AriaMaestosa
         }
         
         /** implemented from base class Editor's required interface */
-        virtual int getYScrollInPixels()
-        {
-            // no scrolling in this editor
-            return 0;
-        }
+        virtual int getYScrollInPixels();
+        
+        /** implemented from base class Editor's required interface */
+        virtual int getMaxYScrollInPixels();
+        
+        /** @return the y coordinate, in the window, of the line of the given string (0 is the topmost) */
+        int stringToY(const int string);
+        
+        /** @return the string nearest to the given y coordinate; it may be one that doesn't exist */
+        int getStringAtY(const int y);
         
         virtual NotationType getNotationType() const { return GUITAR; }
         

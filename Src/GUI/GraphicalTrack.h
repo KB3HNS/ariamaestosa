@@ -253,6 +253,9 @@ namespace AriaMaestosa
         void setDivider(int divider);
         
         void scrollKeyboardEditorNotesIntoView();
+        
+        /** @brief called by the GraphicalSequence when its vertical zoom was changed */
+        void onVerticalZoomChanged();
 
         // serialization
         void saveToFile(wxFileOutputStream& fileout);

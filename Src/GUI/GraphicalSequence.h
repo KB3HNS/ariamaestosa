@@ -27,6 +27,10 @@ namespace AriaMaestosa
 {
     class MainPane;
 
+    /** Step of the vertical zoom control, in percent. Levels are 5 pixels high in the score editor, so a smaller
+      * step would not always make a difference. */
+    const int VERTICAL_ZOOM_INCREMENT = 20;
+    
     class GraphicalSequence : public ITrackSetListener
     {
         OwnerPtr<Sequence> m_sequence;
@@ -41,6 +45,9 @@ namespace AriaMaestosa
         bool m_maximize_track_mode;
         
         float m_zoom; int m_zoom_percent;
+        
+        /** vertical zoom of the note editors, in percent (see setVerticalZoom) */
+        int m_vertical_zoom_percent;
         
         float m_x_scroll_in_pixels;
         int y_scroll;
@@ -76,6 +83,19 @@ namespace AriaMaestosa
         int   getZoomInPercent() const { return m_zoom_percent; }
         float getZoom         () const { return m_zoom;         }
         void  setZoom(int percent);
+        
+        static const int MIN_VERTICAL_ZOOM = 100;
+        static const int MAX_VERTICAL_ZOOM = 500;
+        
+        int   getVerticalZoomInPercent() const { return m_vertical_zoom_percent; }
+        
+        /**
+          * @brief Set the height of the rows (pitches or strings) of the keyboard, score and tablature editors
+          * @param percent  100 is the default height; values out of range are brought back within
+          *                 MIN_VERTICAL_ZOOM .. MAX_VERTICAL_ZOOM
+          * @note           the drum and controller editors are not affected
+          */
+        void  setVerticalZoom(int percent);
         
         void  setXScrollInMidiTicks(int value);
         void  setXScrollInPixels(int value);

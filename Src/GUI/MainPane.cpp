@@ -1457,6 +1457,19 @@ void MainPane::mouseWheelMoved(wxMouseEvent& event)
     
     GraphicalSequence* gseq = mf->getCurrentGraphicalSequence();
     
+    // Ctrl and Shift keys held: vertical zoom in/out
+    if (event.ControlDown() and event.ShiftDown())
+    {
+        if (value != 0)
+        {
+            const int increment = (value > 0 ? VERTICAL_ZOOM_INCREMENT : -VERTICAL_ZOOM_INCREMENT);
+            gseq->setVerticalZoom( gseq->getVerticalZoomInPercent() + increment );
+            mf->updateTopBarAndScrollbarsForSequence(gseq);
+            Display::render();
+        }
+        return;
+    }
+    
 #if wxCHECK_VERSION(2,9,1)
     // horizontal scrolling
     if (event.GetWheelAxis() == 1 or wxGetKeyState(WXK_SHIFT))

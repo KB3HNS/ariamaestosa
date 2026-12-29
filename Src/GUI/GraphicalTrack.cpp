@@ -1175,6 +1175,17 @@ void GraphicalTrack::onKeyChange(const int symbolAmount, const KeyType type)
 
 // ----------------------------------------------------------------------------------------------------------
 
+void GraphicalTrack::onVerticalZoomChanged()
+{
+    const int count = m_all_editors.size();
+    for (int n=0; n<count; n++)
+    {
+        m_all_editors[n].applyVerticalZoom();
+    }
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
 void GraphicalTrack::onDrumkitChanged(const int newInstrument)
 {
     m_instrument_string->setValue(DrumChoice::getDrumkitName( newInstrument ));

@@ -499,6 +499,7 @@ void MainFrame::doDisableMenusForWelcomeScreen(const bool disable)
     m_tempo_ctrl->Enable(on);
     m_song_length->Enable(on);
     m_display_zoom->Enable(on);
+    m_vertical_zoom->Enable(on);
     
     m_channel_management_automatic->Enable(on);
     m_channel_management_manual->Enable(on);

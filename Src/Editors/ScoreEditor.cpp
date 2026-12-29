@@ -46,7 +46,7 @@
  *                    Each level represents and Y postion a note can take.
  *                    A black line on the score is a level. A white space between 2 black lines is a level.
  *                    White spaces above and below the score are made of levels too.
- *                    The height of a level in pixels is defined by 'int y_step'.
+ *                    The height of a level in pixels is 'm_y_step'.
  *
  *        'note_12'   means A=0, A#=1, B=2, C=3, C#=4, etc.
  *
@@ -63,8 +63,10 @@ namespace AriaMaestosa
       */
     int head_radius = -1;
     
-    /** height in pixels of each level */
-    const int Y_STEP_HEIGHT = 5;
+    /** height in pixels of each level, when the vertical zoom is 100% */
+    const int BASE_Y_STEP = 5;
+    
+    const int LEVEL_AMOUNT = 73;
 }
 
 #if 0
@@ -422,7 +424,7 @@ ScoreEditor::ScoreEditor(GraphicalTrack* track) : Editor(track)
     m_g_clef_analyser = new ScoreAnalyser(this, m_converter->getScoreCenterCLevel()-5);
     m_f_clef_analyser = new ScoreAnalyser(this, m_converter->getScoreCenterCLevel()+6);
 
-    setYStep( Y_STEP_HEIGHT );
+    setZoomableYStep( BASE_Y_STEP );
 
     m_sb_position = m_converter->getMiddleCLevel() / 73.0;
 }
@@ -511,7 +513,8 @@ void ScoreEditor::setNoteSign(const int sign, const int noteID)
 #pragma mark Rendering
 #endif
 
-#define LEVEL_TO_Y( lvl ) (Y_STEP_HEIGHT * (lvl) + getEditorYStart() - getYScrollInPixels()-2)
+// Slightly above the center of the level. 'lvl' may be fractional (ends of stems and beams)
+#define LEVEL_TO_Y( lvl ) (m_y_step * (lvl) + m_y_step/2 + getEditorYStart() - getYScrollInPixels() - 4)
 
 namespace EditorStemParams
 {
@@ -542,7 +545,7 @@ void ScoreEditor::renderNote_pass1(NoteRenderInfo& renderInfo, const AriaColor& 
 {
     AriaRender::lineWidth(2);
 
-    renderInfo.setY( LEVEL_TO_Y(renderInfo.getLevel()) - head_radius + 4 );
+    renderInfo.setY( levelToCenterY(renderInfo.getLevel()) - head_radius );
 
     // note head
     /*
@@ -610,7 +613,7 @@ void ScoreEditor::renderNote_pass1(NoteRenderInfo& renderInfo, const AriaColor& 
         {
             if ((score_from_level - lvl) % 2 == 1)
             {
-                const int lvly = getEditorYStart() + Y_STEP_HEIGHT*lvl - head_radius - getYScrollInPixels() + 2;
+                const int lvly = levelToCenterY(lvl - 1);
                 AriaRender::line(noteX-5, lvly, noteX+15, lvly);
             }
         }
@@ -623,7 +626,7 @@ void ScoreEditor::renderNote_pass1(NoteRenderInfo& renderInfo, const AriaColor& 
         {
             if ((lvl - score_to_level) % 2 == 0)
             {
-                const int lvly = getEditorYStart() + Y_STEP_HEIGHT*lvl - head_radius - getYScrollInPixels() + 2;
+                const int lvly = levelToCenterY(lvl - 1);
                 AriaRender::line(noteX-5, lvly, noteX+15, lvly);
             }
         }
@@ -632,8 +635,7 @@ void ScoreEditor::renderNote_pass1(NoteRenderInfo& renderInfo, const AriaColor& 
     // draw small lines between both scores if needed
     if (m_g_clef and m_f_clef and renderInfo.getLevel() == middle_c_level)
     {
-        const int lvly = getEditorYStart() + Y_STEP_HEIGHT*(middle_c_level+1) - head_radius -
-                         getYScrollInPixels() + 2;
+        const int lvly = levelToCenterY(middle_c_level);
         AriaRender::line(noteX-5, lvly, noteX+15, lvly);
     }
 
@@ -825,36 +827,41 @@ void renderSilence(const Sequence* seq, const int duration, const int tick, cons
     RelativeXCoord relX(tick, MIDI, gseq);
     const int x = relX.getRelativeTo(WINDOW) + 5;
     
+    // Rests have the same size at any zoom. 'silences_y' is at the second line of the staff: whole rests hang
+    // from it, the others must follow the middle line.
+    const int y_step = Editor::zoomYStep(BASE_Y_STEP, gseq->getVerticalZoomInPercent());
+    const int rest_y = (type == 1 ? silences_y : silences_y + 2*(y_step - BASE_Y_STEP));
+    
     if ( type == 1 )
     {
         AriaRender::primitives();
         AriaRender::color(0,0,0);
-        AriaRender::rect(x, silences_y + 1, x + 15, silences_y + Y_STEP_HEIGHT + 2);
+        AriaRender::rect(x, rest_y + 1, x + 15, rest_y + BASE_Y_STEP + 2);
     }
     else if ( type == 2 )
     {
         AriaRender::primitives();
         AriaRender::color(0,0,0);
-        AriaRender::rect(x, silences_y + Y_STEP_HEIGHT + 1, x + 15, silences_y + Y_STEP_HEIGHT*2 + 1);
+        AriaRender::rect(x, rest_y + BASE_Y_STEP + 1, x + 15, rest_y + BASE_Y_STEP*2 + 1);
     }
     else if ( type == 4 )
     {
         AriaRender::images();
-        silence4->move(x, silences_y);
+        silence4->move(x, rest_y);
         silence4->render();
     }
     else if ( type == 8 )
     {
         AriaRender::images();
-        silence8->move(x-3, silences_y);
+        silence8->move(x-3, rest_y);
         silence8->render();
     }
     else if ( type == 16 )
     {
         AriaRender::images();
-        silence8->move(x-7, silences_y+3);
+        silence8->move(x-7, rest_y+3);
         silence8->render();
-        silence8->move(x-5, silences_y-3);
+        silence8->move(x-5, rest_y-3);
         silence8->render();
     }
 
@@ -865,22 +872,22 @@ void renderSilence(const Sequence* seq, const int duration, const int tick, cons
     {
         AriaRender::color(1,1,1);
         AriaRender::pointSize(5);
-        AriaRender::point(x + 14 + dot_delta_x, silences_y + 5 + dot_delta_y);
+        AriaRender::point(x + 14 + dot_delta_x, rest_y + 5 + dot_delta_y);
 
         AriaRender::color(0,0,0);
         AriaRender::pointSize(3);
-        AriaRender::point(x + 14 + dot_delta_x, silences_y + 5 + dot_delta_y);
+        AriaRender::point(x + 14 + dot_delta_x, rest_y + 5 + dot_delta_y);
     }
 
     // triplet
     if (triplet)
     {
-        AriaRender::arc(x+5, silences_y + 25, 10, 10, false);
+        AriaRender::arc(x+5, rest_y + 25, 10, 10, false);
 
         AriaRender::color(0,0,0);
 
         AriaRender::images();
-        AriaRender::renderNumber("3", x+3, silences_y+31);
+        AriaRender::renderNumber("3", x+3, rest_y+31);
         AriaRender::primitives();
     }
 
@@ -898,7 +905,6 @@ void ScoreEditor::render(RelativeXCoord mousex_current, int mousey_current,
     if (not ImageProvider::imagesLoaded()) return;
 
     if (head_radius == -1) head_radius = noteOpen->getImageHeight()/2;
-    const int yscroll = getYScrollInPixels();
 
     AriaRender::beginScissors(LEFT_EDGE_X, getEditorYStart(), m_width - RIGHT_SCISSOR, m_height);
 
@@ -921,14 +927,14 @@ void ScoreEditor::render(RelativeXCoord mousex_current, int mousey_current,
 
     if (m_g_clef)
     {
-        drawVerticalMeasureLines(getEditorYStart() + (middle_c_level-2)*Y_STEP_HEIGHT + Y_STEP_HEIGHT/2 - yscroll,
-                                 getEditorYStart() + (middle_c_level-10)*Y_STEP_HEIGHT + Y_STEP_HEIGHT/2 - yscroll);
+        drawVerticalMeasureLines(levelToCenterY(middle_c_level-2),
+                                 levelToCenterY(middle_c_level-10));
     }
     
     if (m_f_clef)
     {
-        drawVerticalMeasureLines(getEditorYStart() + (middle_c_level+2)*Y_STEP_HEIGHT + Y_STEP_HEIGHT/2 - yscroll,
-                                 getEditorYStart() + (middle_c_level+10)*Y_STEP_HEIGHT + Y_STEP_HEIGHT/2 - yscroll);
+        drawVerticalMeasureLines(levelToCenterY(middle_c_level+2),
+                                 levelToCenterY(middle_c_level+10));
     }
     
     // ---------------------- draw notes ----------------------------
@@ -1006,12 +1012,12 @@ void ScoreEditor::render(RelativeXCoord mousex_current, int mousey_current,
             {
 
                 const int y_base = ((mousey_initial - getEditorYStart() +
-                                     getYScrollInPixels())/Y_STEP_HEIGHT)*Y_STEP_HEIGHT;
+                                     getYScrollInPixels())/m_y_step)*m_y_step;
                 
                 const int y_add = getEditorYStart() - getYScrollInPixels();
 
                 AriaRender::rect(preview_x1+Editor::getEditorXStart(), y_base-2 + y_add,
-                                 preview_x2+Editor::getEditorXStart(), y_base+Y_STEP_HEIGHT+1 + y_add);
+                                 preview_x2+Editor::getEditorXStart(), y_base+m_y_step+1 + y_add);
 
             }
 
@@ -1030,7 +1036,7 @@ void ScoreEditor::render(RelativeXCoord mousex_current, int mousey_current,
         int y_difference = mousey_current - mousey_initial;
 
         const int x_pixel_move = (int)( m_track->snapMidiTickToGrid(x_difference, false) * m_gsequence->getZoom() );
-        const int y_step_move  = (int)round( (float)y_difference/ (float)Y_STEP_HEIGHT );
+        const int y_step_move  = (int)round( (float)y_difference/ (float)m_y_step );
 
         // move a single note
         if (m_last_clicked_note!=-1)
@@ -1043,9 +1049,9 @@ void ScoreEditor::render(RelativeXCoord mousex_current, int mousey_current,
             const int noteLevel = m_converter->noteToLevel( m_track->getNote(m_last_clicked_note) );
 
             AriaRender::rect(x1 + 1 + x_pixel_move,
-                             (noteLevel+y_step_move)*Y_STEP_HEIGHT+1 + getEditorYStart() - getYScrollInPixels()-1,
+                             (noteLevel+y_step_move)*m_y_step+1 + getEditorYStart() - getYScrollInPixels()-1,
                              x2 - 1 + x_pixel_move,
-                             (noteLevel+1+y_step_move)*Y_STEP_HEIGHT + getEditorYStart() - getYScrollInPixels()-1);
+                             (noteLevel+1+y_step_move)*m_y_step + getEditorYStart() - getYScrollInPixels()-1);
 
         }
         else
@@ -1065,10 +1071,10 @@ void ScoreEditor::render(RelativeXCoord mousex_current, int mousey_current,
                 const int noteLevel = m_converter->noteToLevel(m_track->getNote(n));
 
                 AriaRender::rect(x1 + 1 + x_pixel_move,
-                                 (noteLevel+y_step_move)*Y_STEP_HEIGHT+1 + getEditorYStart() -
+                                 (noteLevel+y_step_move)*m_y_step+1 + getEditorYStart() -
                                     getYScrollInPixels()-1,
                                  x2 - 1 + x_pixel_move,
-                                 (noteLevel+1+y_step_move)*Y_STEP_HEIGHT + getEditorYStart() -
+                                 (noteLevel+1+y_step_move)*m_y_step + getEditorYStart() -
                                     getYScrollInPixels()-1);
 
             }//next
@@ -1091,9 +1097,9 @@ void ScoreEditor::render(RelativeXCoord mousex_current, int mousey_current,
         
         AriaRender::color(0.4, 0.4, 0.4);
         AriaRender::rect(Editor::getEditorXStart() - 30,
-                         lvl*Y_STEP_HEIGHT+1 + getEditorYStart() - getYScrollInPixels()-1,
+                         lvl*m_y_step+1 + getEditorYStart() - getYScrollInPixels()-1,
                          Editor::getEditorXStart() - 3,
-                         (lvl + 1)*Y_STEP_HEIGHT + getEditorYStart() - getYScrollInPixels()-1);
+                         (lvl + 1)*m_y_step + getEditorYStart() - getYScrollInPixels()-1);
         
     }
     
@@ -1109,7 +1115,7 @@ void ScoreEditor::render(RelativeXCoord mousex_current, int mousey_current,
         // draw horizontal score lines
         for (int n = middle_c_level - 10 ; n < middle_c_level; n+=2)
         {
-            const int liney = getEditorYStart() + n*Y_STEP_HEIGHT + Y_STEP_HEIGHT/2 - yscroll;
+            const int liney = levelToCenterY(n);
             AriaRender::line(0, liney, getXEnd(), liney);
         }
 
@@ -1134,7 +1140,7 @@ void ScoreEditor::render(RelativeXCoord mousex_current, int mousey_current,
 		AriaRender::setImageState(AriaRender::STATE_NOTE);
         for (int n = min_level_with_signs; n < max_level_with_signs; n++)
         {
-            const int liney = getEditorYStart() + n*Y_STEP_HEIGHT + Y_STEP_HEIGHT/2 - yscroll;
+            const int liney = levelToCenterY(n);
             const PitchSign sharpness = m_converter->getKeySigSharpnessSignForLevel(n);
 
             if (sharpness == SHARP)
@@ -1157,7 +1163,7 @@ void ScoreEditor::render(RelativeXCoord mousex_current, int mousey_current,
         // draw horizontal score lines
         for (int n = middle_c_level+2 ; n < middle_c_level + 11; n+=2)
         {
-            const int liney = getEditorYStart() + n*Y_STEP_HEIGHT + Y_STEP_HEIGHT/2 - yscroll;
+            const int liney = levelToCenterY(n);
             AriaRender::line(0, liney, getXEnd(), liney);
         }
 
@@ -1181,7 +1187,7 @@ void ScoreEditor::render(RelativeXCoord mousex_current, int mousey_current,
 		
         for (int n = min_level_with_signs; n < max_level_with_signs; n++)
         {
-            const int liney = getEditorYStart() + n*Y_STEP_HEIGHT + Y_STEP_HEIGHT/2 - yscroll;
+            const int liney = levelToCenterY(n);
             const int sharpness = m_converter->getKeySigSharpnessSignForLevel(n);
             if (sharpness == SHARP)
             {
@@ -1199,7 +1205,7 @@ void ScoreEditor::render(RelativeXCoord mousex_current, int mousey_current,
 	AriaRender::setImageState(AriaRender::STATE_NORMAL);
     if (m_g_clef)
     {
-        const int clef_y = getEditorYStart() + (middle_c_level-6)*Y_STEP_HEIGHT -  yscroll + 5;
+        const int clef_y = levelToCenterY(middle_c_level-4) - 7; // the image curls around the G line
         clefG_drawable->move(Editor::getEditorXStart() - 55, clef_y);
         clefG_drawable->render();
         /*
@@ -1211,7 +1217,7 @@ void ScoreEditor::render(RelativeXCoord mousex_current, int mousey_current,
     }
     if (m_f_clef)
     {
-        const int clef_y = getEditorYStart() + (middle_c_level+4)*Y_STEP_HEIGHT -  yscroll + 5;
+        const int clef_y = levelToCenterY(middle_c_level+4) + 3; // the image starts at the F line
         clefF_drawable->move(Editor::getEditorXStart() - 65, clef_y);
         clefF_drawable->render();
         /*
@@ -1277,15 +1283,15 @@ void ScoreEditor::renderTrack(Track* track, const TrackRenderContext& ctx, bool 
 
             if (x1 < x2) // when notes are too short to be visible, don't draw them
             {
-                const int y1 = noteLevel*Y_STEP_HEIGHT     + getEditorYStart() - getYScrollInPixels();
-                const int y2 = (noteLevel+1)*Y_STEP_HEIGHT + getEditorYStart() - getYScrollInPixels() - 1;
+                const int y1 = noteLevel*m_y_step     + getEditorYStart() - getYScrollInPixels();
+                const int y2 = (noteLevel+1)*m_y_step + getEditorYStart() - getYScrollInPixels() - 1;
                 float volume = track->getNoteVolume(n)/127.0;
 
                 // draw the quad with black border that is visible in linear notation mode
                 AriaRender::primitives();
                 if (m_selecting and enableSelection and ctx.mouse_x1 < original_x1 + head_radius and
                     ctx.mouse_x2 > original_x1 + head_radius and
-                    ctx.mouse_y1 < y1+2 and ctx.mouse_y2 > y1+2)
+                    ctx.mouse_y1 < y1 + m_y_step/2 and ctx.mouse_y2 > y1 + m_y_step/2)
                 {
                     AriaRender::color(0.94f, 1.0f, 0.0f);
                 }
@@ -1319,19 +1325,19 @@ void ScoreEditor::renderTrack(Track* track, const TrackRenderContext& ctx, bool 
                 if (note_sign == SHARP)
                 {
                     sharpSign->move(x1 - 5,
-                                    noteLevel*Y_STEP_HEIGHT+1 + getEditorYStart() - getYScrollInPixels());
+                                    noteLevel*m_y_step+1 + getEditorYStart() - getYScrollInPixels());
                     sharpSign->render();
                 }
                 else if (note_sign == FLAT)
                 {
                     flatSign->move(x1 - 5,
-                                   noteLevel*Y_STEP_HEIGHT+1 + getEditorYStart() - getYScrollInPixels());
+                                   noteLevel*m_y_step+1 + getEditorYStart() - getYScrollInPixels());
                     flatSign->render();
                 }
                 else if (note_sign == NATURAL)
                 {
                     naturalSign->move(x1 - 5,
-                                      noteLevel*Y_STEP_HEIGHT+1 + getEditorYStart() - getYScrollInPixels());
+                                      noteLevel*m_y_step+1 + getEditorYStart() - getYScrollInPixels());
                     naturalSign->render();
                 }
 
@@ -1409,17 +1415,13 @@ void ScoreEditor::renderTrack(Track* track, const TrackRenderContext& ctx, bool 
     {
         if (m_g_clef)
         {
-            const int silences_y = getEditorYStart() +
-                                   Y_STEP_HEIGHT*(m_converter->getScoreCenterCLevel()-8) -
-                                   getYScrollInPixels() + 1;
+            const int silences_y = levelToCenterY(m_converter->getScoreCenterCLevel()-8) - 1;
             renderScore(m_g_clef_analyser, silences_y, renderSilences, baseColor);
         }
 
         if (m_f_clef)
         {
-            const int silences_y = getEditorYStart() +
-                                   Y_STEP_HEIGHT*(m_converter->getScoreCenterCLevel()+4) -
-                                  getYScrollInPixels() + 1;
+            const int silences_y = levelToCenterY(m_converter->getScoreCenterCLevel()+4) - 1;
             renderScore(m_f_clef_analyser, silences_y, renderSilences, baseColor);
         }
     }
@@ -1508,7 +1510,7 @@ void ScoreEditor::mouseDown(RelativeXCoord x, const int y)
     // user clicked on a note on the staff
     else if (x.getRelativeTo(EDITOR)<0 and x.getRelativeTo(EDITOR)>-30 and y>getEditorYStart())
     {
-        const int level = getLevelAtY(y-Y_STEP_HEIGHT/2);
+        const int level = getLevelAtY(y);
         const int pitchID = m_converter->levelToNote(level);
         if (pitchID != -1)
         {
@@ -1604,18 +1606,33 @@ void ScoreEditor::processMouseMove(RelativeXCoord x, int y)
 
 int ScoreEditor::getYScrollInPixels()
 {
-    // check if visible area is large enough to display everything
-    if (73*Y_STEP_HEIGHT <= m_height)
-    {
-        useVerticalScrollbar(false);
-        return 0;
-    }
-    else
-    {
-        useVerticalScrollbar(true);
-    }
+    // no scrollbar if visible area is large enough to display everything
+    const int max_scroll = getMaxYScrollInPixels();
+    useVerticalScrollbar(max_scroll > 0);
+    return (int)( m_sb_position*max_scroll );
+}
 
-    return (int)( m_sb_position*(73*Y_STEP_HEIGHT - m_height) );
+// ----------------------------------------------------------------------------------------------------------
+
+int ScoreEditor::getMaxYScrollInPixels()
+{
+    return std::max(0, LEVEL_AMOUNT*m_y_step - m_height);
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+int ScoreEditor::levelToCenterY(const int level)
+{
+    return getEditorYStart() + level*m_y_step + m_y_step/2 - getYScrollInPixels();
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+bool ScoreEditor::isOnNote(const int y, const int y_step, const int above, const int below)
+{
+    const int level_top    = -(y_step/2);
+    const int level_bottom = level_top + y_step - 1;
+    return y >= std::min(-above, level_top) and y <= std::max(below, level_bottom);
 }
 
 // ----------------------------------------------------------------------------------------------------------
@@ -1633,8 +1650,7 @@ NoteSearchResult ScoreEditor::noteAt(RelativeXCoord x, const int y, int& noteID)
         const int noteLevel = m_converter->noteToLevel( m_track->getNote(n) );
         if (noteLevel == -1) continue;
         
-        const int note_y  = getEditorYStart() + Y_STEP_HEIGHT*noteLevel - head_radius -
-                            getYScrollInPixels() + 2;
+        const int note_y  = levelToCenterY(noteLevel);
         const int note_x  = Editor::getEditorXStart() + m_graphical_track->getNoteStartInPixels(n) -
                             m_gsequence->getXScrollInPixels();
         const int note_x2 = Editor::getEditorXStart() + m_graphical_track->getNoteEndInPixels(n) -
@@ -1642,7 +1658,7 @@ NoteSearchResult ScoreEditor::noteAt(RelativeXCoord x, const int y, int& noteID)
 
         if (m_linear_notation_enabled)
         {
-            if (mx < note_x2 and mx > note_x and y < note_y+11 and y > note_y)
+            if (mx < note_x2 and mx > note_x and isOnNote(y - note_y, m_y_step, head_radius - 1, head_radius))
             {
                 noteID = n;
 
@@ -1660,7 +1676,7 @@ NoteSearchResult ScoreEditor::noteAt(RelativeXCoord x, const int y, int& noteID)
         else if (m_musical_notation_enabled)
         {
 
-            if (mx<note_x+11 and mx>note_x and y < note_y+11 and y > note_y+2)
+            if (mx<note_x+11 and mx>note_x and isOnNote(y - note_y, m_y_step, head_radius - 3, head_radius))
             {
                 noteID = n;
 
@@ -1746,7 +1762,7 @@ void ScoreEditor::selectNotesInRect(RelativeXCoord& mousex_current, int mousey_c
         const int noteLevel = m_converter->noteToLevel( m_track->getNote(n) );
         if (noteLevel == -1) continue;
         
-        const int note_y = getEditorYStart() + Y_STEP_HEIGHT*noteLevel - getYScrollInPixels() + 2;
+        const int note_y = levelToCenterY(noteLevel);
         const int note_x = Editor::getEditorXStart() + m_graphical_track->getNoteStartInPixels(n) -
                            m_gsequence->getXScrollInPixels() + head_radius;
 

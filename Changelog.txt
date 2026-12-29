@@ -1,3 +1,4 @@
+- Add vertical zoom for the keyboard, score and tablature editors
 - Fix arrow keys on windows when using the OpenGL renderer
 
 1.4.13

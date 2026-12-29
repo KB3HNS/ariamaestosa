@@ -265,6 +265,20 @@ namespace AriaMaestosa
         /** implemented from base class Editor's required interface */
         virtual int getYScrollInPixels();
         
+        /** implemented from base class Editor's required interface */
+        virtual int getMaxYScrollInPixels();
+        
+        /** @return the y coordinate, in the window, of the center of a level (where its line, if any, is) */
+        int levelToCenterY(const int level);
+        
+        /**
+          * @brief  Check if a click is on a note, vertically
+          * @param  y               coordinate of the click, relative to the center of the level of the note
+          * @param  y_step          height of a level
+          * @param  above, below    how far from the center the note can be clicked even if levels are smaller
+          */
+        static bool isOnNote(const int y, const int y_step, const int above, const int below);
+        
         /** user clicked on a sign in the track's header (called from 'SetAccidentalSign' Action) */
         void setNoteSign(const int sign, const int noteID);
         

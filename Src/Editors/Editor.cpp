@@ -68,6 +68,14 @@ const int SCROLLBAR_THUMB_HEIGHT = 23;
 Editor::Editor(GraphicalTrack* track)
 {
     m_y_step = 10;
+    m_base_y_step = 0;
+    
+    // the real position is only known at the first render
+    m_from_y = 0;
+    m_to_y   = 0;
+    m_width  = 0;
+    m_height = 0;
+    m_sb_position = 0.0f;
 
     m_main_frame      = getMainFrame();
     m_track           = track->getTrack();
@@ -908,9 +916,40 @@ void Editor::makeMoveNoteEvent(const int relativeX, const int relativeY, const i
 
 // ------------------------------------------------------------------------------------------------------------
 
-void Editor::setYStep(const int ystep)
+void Editor::setZoomableYStep(const int ystep)
 {
-    m_y_step = ystep;
+    m_base_y_step = ystep;
+    m_y_step = zoomYStep(m_base_y_step, m_gsequence->getVerticalZoomInPercent());
+}
+
+// ------------------------------------------------------------------------------------------------------------
+
+int Editor::zoomYStep(const int base_step, const int zoom_percent)
+{
+    return std::max(1, (int)round( base_step*zoom_percent/100.0f ));
+}
+
+// ------------------------------------------------------------------------------------------------------------
+
+void Editor::applyVerticalZoom()
+{
+    if (m_base_y_step == 0) return; // this editor doesn't zoom
+    
+    const int new_y_step = zoomYStep(m_base_y_step, m_gsequence->getVerticalZoomInPercent());
+    if (new_y_step == m_y_step) return;
+    
+    // the step at the center of the editor must remain there
+    const float center = (getYScrollInPixels() + m_height/2.0f) / m_y_step;
+    
+    m_y_step = new_y_step;
+    
+    const int max_scroll = getMaxYScrollInPixels();
+    if (max_scroll > 0)
+    {
+        m_sb_position = (center*m_y_step - m_height/2.0f) / max_scroll;
+        if      (m_sb_position < 0) m_sb_position = 0;
+        else if (m_sb_position > 1) m_sb_position = 1;
+    }
 }
 
 // ------------------------------------------------------------------------------------------------------------
