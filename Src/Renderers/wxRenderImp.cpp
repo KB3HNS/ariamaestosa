@@ -23,6 +23,7 @@
 #include "PreferencesData.h"
 #include "Renderers/RenderAPI.h"
 #include "Renderers/Drawable.h"
+#include "UnitTest.h"
 
 namespace AriaMaestosa
 {
@@ -273,6 +274,11 @@ void triangle(const int x1, const int y1, const int x2, const int y2, const int 
 
 void arc(int center_x, int center_y, int radius_x, int radius_y, bool show_above)
 {
+    // An arc with no width or height (e.g. the tie between two notes less than 2 pixels apart) must not reach
+    // the DC. wxGTK draws arcs by scaling the cairo context by width/height; a scale of 0 puts that context
+    // in a permanent error state, and everything drawn after it, window decorations included, is lost.
+    if (radius_x == 0 or radius_y == 0) return;
+
     Display::renderDC -> SetPen( wxPen( wxColour( rc, gc, bc, ac ), 1 ) );
     disableBrush();
     Display::renderDC -> DrawEllipticArc( center_x - radius_x, center_y - radius_y, radius_x*2, radius_y*2, 0, (show_above ? 180 : -180) );
@@ -306,4 +312,43 @@ void endScissors()
 
 }
 }
+
+// ----------------------------------------------------------------------------------------------------------
+
+namespace TestWxRenderImp
+{
+    using namespace AriaMaestosa;
+
+    /** Renders an arc, then a rectangle, and returns whether the rectangle made it to the bitmap */
+    bool canDrawAfterArc(const int radius_x, const int radius_y)
+    {
+        wxBitmap bitmap(100, 100);
+        wxMemoryDC dc(bitmap);
+        dc.SetBackground( *wxBLACK_BRUSH );
+        dc.Clear();
+
+        wxDC* previousDC = Display::renderDC;
+        Display::renderDC = &dc;
+
+        AriaRender::primitives();
+        AriaRender::color(1, 0, 0);
+        AriaRender::arc(50, 30, radius_x, radius_y, true);
+        AriaRender::rect(10, 70, 30, 90);
+
+        Display::renderDC = previousDC;
+        dc.SelectObject(wxNullBitmap);
+
+        return bitmap.ConvertToImage().GetRed(20, 80) == 255;
+    }
+
+    // Two tied notes that are less than 2 pixels apart give an arc with a radius of 0
+    UNIT_TEST( TestEmptyArcDoesNotBreakRendering )
+    {
+        require(canDrawAfterArc(10, 6), "can draw after a normal arc");
+        require(canDrawAfterArc(1, 6),  "can draw after a very narrow arc");
+        require(canDrawAfterArc(0, 6),  "can draw after an arc with no width");
+        require(canDrawAfterArc(10, 0), "can draw after an arc with no height");
+    }
+}
+
 #endif
