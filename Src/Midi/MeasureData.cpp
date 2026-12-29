@@ -505,7 +505,6 @@ void MeasureData::updateMeasureInfo()
     const int amount = m_measure_info.size();
     //const float zoom = sequence->getZoom();
     
-    const int ticksPerQuarterNote = m_sequence->ticksPerQuarterNote();
     float tick = 0;
     int timg_sig_event = 0;
 
@@ -888,3 +887,40 @@ float MeasureData::getBeatSize(int numerator, int denominator) const
     return 4.0/(float)denominator;
 }
 
+// ----------------------------------------------------------------------------------------------------------
+// ------------------------------------------------ UNIT TESTS ----------------------------------------------
+// ----------------------------------------------------------------------------------------------------------
+
+#include "UnitTest.h"
+#include "UnitTestUtils.h"
+
+namespace TestMeasureData
+{
+    using namespace AriaMaestosa;
+
+    UNIT_TEST( TestMeasureTicksAreUpdated )
+    {
+        Sequence* seq = new Sequence(NULL, NULL, NULL, NULL, false);
+        TestSequenceProvider provider(seq);
+        AriaMaestosa::setCurrentSequenceProvider(&provider);
+
+        MeasureData* md = seq->getMeasureData();
+        {
+            ScopedMeasureTransaction tr(md->startTransaction());
+            tr->setMeasureAmount(5);
+            tr->setTimeSig(3, 4);
+        }
+
+        const int measure = seq->ticksPerQuarterNote()*3;
+        const int second_start = md->firstTickInMeasure(1);
+        const int last_start = md->firstTickInMeasure(4);
+        const int last_end = md->lastTickInMeasure(4);
+        const int total = md->getTotalTickAmount();
+        delete seq;
+
+        require_e(second_start, ==, measure,   "start of the second measure");
+        require_e(last_start,   ==, measure*4, "start of the last measure");
+        require_e(last_end,     ==, measure*5, "end of the last measure");
+        require_e(total,        ==, measure*5, "length of all measures");
+    }
+}

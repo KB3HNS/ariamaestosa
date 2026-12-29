@@ -659,6 +659,17 @@ void MainFrame::menuEvent_save(wxCommandEvent& evt)
 
 // -----------------------------------------------------------------------------------------------------------
 
+/** @return whether the user wants to save a file that was removed from the disk. Closing the message box
+  *         without choosing an answer counts as "no". */
+static bool confirmSaveMissingFile(wxWindow* parent)
+{
+    const int answer = wxMessageBox( _("The file no longer exists on disk. Do you want to save it anyway?"), _("Warning"),
+                                     wxYES_NO, parent);
+    return answer == wxYES;
+}
+
+// -----------------------------------------------------------------------------------------------------------
+
 bool MainFrame::doSave()
 {
     if (getCurrentSequence()->getFilepath().IsEmpty() or
@@ -668,26 +679,11 @@ bool MainFrame::doSave()
     }
     else if (not wxFileExists(getCurrentSequence()->getFilepath()))
     {
-        int answer = wxMessageBox( _("The file no longer exists on disk. Do you want to save it anyway?"), _("Warning"),
-                                   wxYES_NO, this);
-
-        if (answer == wxNO)
-        {
-            return false;
-        }
-        
-        if (answer == wxYES)
-        {
-            return doSaveAs();
-        }
-    }
-    else
-    {
-        saveAriaFile(getCurrentGraphicalSequence(), getCurrentSequence()->getFilepath());
-        return true;
+        return confirmSaveMissingFile(this) and doSaveAs();
     }
     
-    assert(false);
+    saveAriaFile(getCurrentGraphicalSequence(), getCurrentSequence()->getFilepath());
+    return true;
 }
 
 // -----------------------------------------------------------------------------------------------------------
@@ -1655,6 +1651,41 @@ wxMenuItem* MainFrame::lookForRecentFileListMenuItem(int menuItemId)
 #if _MORE_DEBUG_CHECKS
 #include "UnitTest.h"
 #include <wx/accel.h>
+#include <wx/modalhook.h>
+
+namespace TestSaveMissingFile
+{
+    using namespace AriaMaestosa;
+    
+    /** Answers every modal dialog with a fixed button instead of showing it */
+    class AnswerDialogs : public wxModalDialogHook
+    {
+        int m_answer;
+    public:
+        int m_dialog_count;
+        
+        AnswerDialogs(int answer) : m_answer(answer), m_dialog_count(0) { Register(); }
+        
+    protected:
+        virtual int Enter(wxDialog*) { m_dialog_count++; return m_answer; }
+    };
+    
+    static bool confirmWithAnswer(int answer)
+    {
+        AnswerDialogs hook(answer);
+        const bool confirmed = confirmSaveMissingFile(NULL);
+        require_e(hook.m_dialog_count, ==, 1, "the user is asked once");
+        return confirmed;
+    }
+    
+    /** Dismissing the question used to run off the end of MainFrame::doSave */
+    UNIT_TEST( TestOnlyYesConfirms )
+    {
+        require(confirmWithAnswer(wxID_YES),        "'yes' saves the file");
+        require(not confirmWithAnswer(wxID_NO),     "'no' does not save the file");
+        require(not confirmWithAnswer(wxID_CANCEL), "dismissing the question does not save the file");
+    }
+}
 
 namespace TestEditShortcuts
 {

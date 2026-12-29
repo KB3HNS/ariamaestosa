@@ -1,9 +1,10 @@
 import sys
 import os
+import glob
 import platform
 import subprocess
 
-Help("""
+Help(r"""
       Usage:
         % scons
             does a release build, auto-detects your system
@@ -70,8 +71,8 @@ class RecursiveGlob:
         #if 'libjdkmidi' in self.directory:
         #    # ignore libjdkmidi stuff
         #    self.pop_dir()
-        if 'scons' in self.directory:
-            # ignore scons stuff
+        if os.path.basename(self.directory) == '.venv':
+            # ignore the Python virtual environment that scons may be installed in
             self.pop_dir()
             
     def __getitem__(self, index):
@@ -111,7 +112,7 @@ def main_Aria_func():
 
     if not which_os in ["netbsd", "linux", "macosx", "unix", "windows"]:
         print("!! Unknown operating system '" + which_os + "', please specify 'platform=[linux/macosx/unix/windows/netbsd]'")
-        sys.exit(0) 
+        sys.exit(1)
     
     print(">> Operating system : " + which_os)
 
@@ -122,7 +123,7 @@ def main_Aria_func():
             uninstall_Aria_unix()
         else:
             print("!! Unknown operation or system (uninstall is not valid on your system)")
-            sys.exit(0)
+            sys.exit(1)
     elif 'install' in COMMAND_LINE_TARGETS:
         # install
         if which_os in ["linux", "unix", "netbsd"]:
@@ -131,7 +132,7 @@ def main_Aria_func():
             install_Aria_mac()
         else:
             print("!! Unknown operation or system (install is not valid on your system)")
-            sys.exit(0)     
+            sys.exit(1)
     else:
         # compile
         compile_Aria(which_os)
@@ -139,16 +140,17 @@ def main_Aria_func():
 # ---------------------------- Install Mac OS X -----------------------------
 
 def install_Aria_mac():
-    sys_command("mkdir -p ./Aria\ Maestosa.app/Contents/MacOS")
-    sys_command("cp ./Aria ./Aria\ Maestosa.app/Contents/MacOS/Aria\ Maestosa")
-    sys_command("cp ./OSX/release.plist ./Aria\ Maestosa.app/Contents/Info.plist")
-    sys_command("cp -r ./Resources ./Aria\ Maestosa.app/Contents/")
-    sys_command("cp -r ./OSX/mac-i18n/. ./Aria\ Maestosa.app/Contents/Resources/.")
-    sys_command("cp -r ./OSX/*.icns ./Aria\ Maestosa.app/Contents/Resources/.")
-    sys_command("touch ./Aria\ Maestosa.app")
+    bundle = "./Aria Maestosa.app"
+    sys_command(["mkdir", "-p", bundle + "/Contents/MacOS"])
+    sys_command(["cp", "./Aria", bundle + "/Contents/MacOS/Aria Maestosa"])
+    sys_command(["cp", "./OSX/release.plist", bundle + "/Contents/Info.plist"])
+    sys_command(["cp", "-r", "./Resources", bundle + "/Contents/"])
+    sys_command(["cp", "-r", "./OSX/mac-i18n/.", bundle + "/Contents/Resources/."])
+    sys_command(["cp", "-r"] + glob.glob("./OSX/*.icns") + [bundle + "/Contents/Resources/."])
+    sys_command(["touch", bundle])
 
     print("*** Cleaning up...")
-    os.system("cd ./Aria\ Maestosa.app && find . -name \".svn\" -exec rm -rf '{}' \;")
+    subprocess.run(["find", bundle, "-name", ".svn", "-prune", "-exec", "rm", "-rf", "{}", ";"])
     
     print("*** Done")
     sys.exit(0)
@@ -173,21 +175,27 @@ def uninstall_Aria_unix():
     app_path = prefix + "bin/Aria"
     locale_path = prefix + "share/locale/"
     
-    os.system("rm -r " + resource_path)
-    os.system("rm " + app_path)
-    os.system("rm " + locale_path + "*/LC_MESSAGES/aria_maestosa.mo")
+    # when something can't be removed, "rm" prints the error; still try to remove the rest
+    failed = False
+    for path in [resource_path, app_path] + glob.glob(locale_path + "*/LC_MESSAGES/aria_maestosa.mo"):
+        if subprocess.run(["rm", "-r", path]).returncode != 0:
+            failed = True
+
+    if failed:
+        print("\n!! Some files could not be removed")
+        sys.exit(1)
 
     print("\n*** Uninstall done")
     sys.exit(0)
 
 # -- small helper func
-# executes a command on the system shell and prints it to stdout
+# executes a command, given as a list of arguments, and prints it to stdout
 def sys_command(command):
-    print(command)
-    return_status = os.system(command)
+    print(" ".join(command))
+    return_status = subprocess.run(command).returncode
     if return_status != 0:
         print("An error occured")
-        sys.exit(0)
+        sys.exit(1)
         
 # ---------------------------- Compile -----------------------------
 def compile_Aria(which_os):
@@ -211,7 +219,7 @@ def compile_Aria(which_os):
     build_type = ARGUMENTS.get('config', 'release')
     if build_type != 'release' and build_type != 'debug':
         print("!! Unknown build config " + build_type)
-        sys.exit(0) 
+        sys.exit(1)
         
     print(">> Build type : " + build_type)
     
@@ -222,7 +230,7 @@ def compile_Aria(which_os):
         renderer = ARGUMENTS.get('renderer', 'wxwidgets')
     if renderer != 'opengl' and renderer != 'wxwidgets':
         print("!! Unknown renderer " + renderer)
-        sys.exit(0)
+        sys.exit(1)
 
     print(">> Renderer : " + renderer)
     if renderer == 'opengl':
@@ -248,13 +256,13 @@ def compile_Aria(which_os):
     
         wxHomePath = ARGUMENTS.get('WX_HOME', None)
         if wxHomePath is None:
-            sys.stderr.write("Please pass WX_HOME for Windows builds")
+            sys.stderr.write("Please pass WX_HOME for Windows builds\n")
             sys.exit(1)
            
-        winCppFlags = ['-mthreads', '-DHAVE_W32API_H', '-D__WXMSW__', '-D_UNICODE', '-I' + wxHomePath + '\lib\gcc_dll\mswu',
-                       '-I' + wxHomePath + '\include', '-DWXUSINGDLL', '-Wno-ctor-dtor-privacy', '-std=gnu++11'] 
+        winCppFlags = ['-mthreads', '-DHAVE_W32API_H', '-D__WXMSW__', '-D_UNICODE', '-I' + wxHomePath + r'\lib\gcc_dll\mswu',
+                       '-I' + wxHomePath + r'\include', '-DWXUSINGDLL', '-Wno-ctor-dtor-privacy', '-std=gnu++11'] 
 
-        winLdFlags = ['-mthreads', '-L' + wxHomePath + '\lib\gcc_dll', '-lwxbase312u_gcc_custom', '-lwxmsw312u_core_gcc_custom',
+        winLdFlags = ['-mthreads', '-L' + wxHomePath + r'\lib\gcc_dll', '-lwxbase312u_gcc_custom', '-lwxmsw312u_core_gcc_custom',
                       '-lwxmsw312u_adv_gcc_custom', '-lwxbase312u_net_gcc_custom', '-lwxtiff', '-lwxjpeg', '-lwxpng',
                       '-lwxzlib', '-lwxregexu', '-lwxexpat', '-lkernel32', '-luser32', '-lgdi32', '-lcomdlg32', '-lwxregexu', '-lwinspool',
                       '-lwinmm', '-lshell32', '-lcomctl32', '-lole32', '-loleaut32', '-luuid', '-lrpcrt4', '-ladvapi32', '-lwsock32']
@@ -265,12 +273,16 @@ def compile_Aria(which_os):
         print("Build flags :", winCppFlags)
         print("Link flags :", winLdFlags)
         
+        command = ["windres", "--include-dir="+wxHomePath+r"\include", "--input", r"win32\Aria.rc", "--output", "msvcr.o"]
+        print(command)
         try:
-            command = ["windres", "--include-dir="+wxHomePath+"\include", "--input", "win32\Aria.rc", "--output", "msvcr.o"]
-            print(command)
-            out = subprocess.Popen(command, stdout = subprocess.PIPE, stderr = subprocess.PIPE).communicate()
-        except:
+            windres_status = subprocess.run(command).returncode
+        except OSError:
             sys.stderr.write("could not execute 'windres', is mingw installed?\n")
+            sys.exit(1)
+        if windres_status != 0:
+            sys.stderr.write("'windres' failed\n")
+            sys.exit(1)
         
         env.Append(CCFLAGS=winCppFlags)
         
@@ -309,7 +321,7 @@ def compile_Aria(which_os):
     
     else:
         print('Unknown build type, cannot continue')
-        sys.exit(0)
+        sys.exit(1)
         
     # init common header search paths
     env.Append(CPPPATH = ['./Src','.','./libjdkmidi/include','./rtmidi'])
@@ -355,8 +367,9 @@ def compile_Aria(which_os):
             env.Append(CCFLAGS=['-arch','i386'])
             env.Append(LINKFLAGS = ['-arch','i386'])
         elif compiler_arch == '64bit':
-            env.Append(CCFLAGS=['-arch','x86_64'])
-            env.Append(LINKFLAGS = ['-arch','x86_64'])
+            # 'arm64' on Apple Silicon, 'x86_64' on Intel
+            env.Append(CCFLAGS=['-arch',platform.machine()])
+            env.Append(LINKFLAGS = ['-arch',platform.machine()])
             
             
         if renderer == 'opengl':
@@ -437,7 +450,7 @@ def compile_Aria(which_os):
     else:
     
         print("\n\n/!\\ Platform ", which_os, " is unknown")
-        sys.exit(0)
+        sys.exit(1)
 
 
     if use_jack:
@@ -503,6 +516,9 @@ def compile_Aria(which_os):
         data_files = []
         for file in RecursiveGlob("./Resources", "*"):
             if ".svn" in file or ".icns" in file or "*" in file:
+                continue
+            if os.path.isdir(file):
+                # directories are created when the files inside are copied
                 continue
             index = file.find("Resources/") + len("Resources/")
             filename_relative = file[index:]

@@ -1,0 +1,43 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (${{ matrix.renderer }}, ${{ matrix.config }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [wxwidgets, opengl]
+        config: [debug, release]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ scons pkg-config xvfb xauth \
+            libwxgtk3.2-dev libwxgtk-webview3.2-dev \
+            libasound2-dev libglib2.0-dev libgl-dev libglu1-mesa-dev
+
+      - name: Build
+        run: scons config=${{ matrix.config }} renderer=${{ matrix.renderer }} -j"$(nproc)"
+
+      # The tests are only compiled into debug builds
+      - name: Unit tests
+        if: matrix.config == 'debug'
+        run: xvfb-run -a .github/run-utests.sh

@@ -46,8 +46,8 @@ echo "Building..."
 export CXX="/usr/bin/llvm-g++"
 export CC="/usr/bin/llvm-gcc"
 export LD="/usr/bin/llvm-g++"
-python scons/scons.py config=release WXCONFIG=$USE_WX_CONFIG CC="/usr/bin/llvm-gcc" CXX="/usr/bin/llvm-g++" LD="/uasr/bin/llvm-g++" CXXFLAGS="$ADDITIONAL_BUILD_FLAGS" LDFLAGS="$ADDITIONAL_LINK_FLAGS" compiler_arch=32bit -j 2
-python scons/scons.py install
+scons config=release WXCONFIG=$USE_WX_CONFIG CC="/usr/bin/llvm-gcc" CXX="/usr/bin/llvm-g++" LD="/uasr/bin/llvm-g++" CXXFLAGS="$ADDITIONAL_BUILD_FLAGS" LDFLAGS="$ADDITIONAL_LINK_FLAGS" compiler_arch=32bit -j 2
+scons install
 
 echo "Copying..."
 mkdir -p "$OUTPUT/AriaMaestosa-$VERSION/"

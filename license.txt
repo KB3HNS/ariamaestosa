@@ -1,8 +1,10 @@
 Aria Maestosa is released under GNU GPL (full text found below) EXCEPT:
 
 * the AriaMaestosa source tree includes third-party
-  librairies/applications : libjdkmidi, irrXML, scons, rtmidi.
+  librairies/applications : libjdkmidi, irrXML, rtmidi.
   They are released under their own license.
+  The included libjdkmidi is a modified version, see libjdkmidi/CHANGELOG.txt
+  for the changes.
 
 * dock.png, maximize.png, mute_off.png, mute_on.png, pause.ong, play.png,
   stop.png, close.png

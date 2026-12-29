@@ -1,3 +1,21 @@
+*** MODIFIED VERSION ***
+
+This is not the original libjdkmidi (also called jdksmidi). It is a copy that is
+maintained as part of Aria Maestosa, and it differs from the original: unused
+classes were removed, and bugs and compiler warnings were fixed.
+
+  * The changes are listed at the end of CHANGELOG.txt.
+  * Do not replace this directory with an upstream release, the changes would be lost.
+  * Please do not report problems with this copy to the original authors.
+  * MIDI Show Control and the AdvancedSequencer class, which the original
+    documentation mentions or includes, are no longer available here.
+  * The project files in the "build" directory are not maintained. Aria compiles
+    the library directly, see the SConstruct file of Aria.
+
+The original README follows.
+
+------------------------------------------------------------------------------
+
 J.D. Koftinoff Software, Ltd's C++ MIDI Library Source Code
 web: www.jdkoftinoff.com
 email: jeffk@jdkoftinoff.com

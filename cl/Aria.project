@@ -343,7 +343,6 @@
   <Dependencies Name="linux_debug"/>
   <Dependencies Name="linux_release"/>
   <VirtualDirectory Name="libjdkmdi">
-    <File Name="../libjdkmidi/include/jdksmidi/advancedsequencer.h"/>
     <File Name="../libjdkmidi/include/jdksmidi/driver.h"/>
     <File Name="../libjdkmidi/include/jdksmidi/driverdump.h"/>
     <File Name="../libjdkmidi/include/jdksmidi/driverwin32.h"/>
@@ -364,8 +363,6 @@
     <File Name="../libjdkmidi/include/jdksmidi/process.h"/>
     <File Name="../libjdkmidi/include/jdksmidi/queue.h"/>
     <File Name="../libjdkmidi/include/jdksmidi/sequencer.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/showcontrol.h"/>
-    <File Name="../libjdkmidi/include/jdksmidi/showcontrolhandler.h"/>
     <File Name="../libjdkmidi/include/jdksmidi/smpte.h"/>
     <File Name="../libjdkmidi/include/jdksmidi/song.h"/>
     <File Name="../libjdkmidi/include/jdksmidi/sysex.h"/>
@@ -374,7 +371,6 @@
     <File Name="../libjdkmidi/include/jdksmidi/track.h"/>
     <File Name="../libjdkmidi/include/jdksmidi/utils.h"/>
     <File Name="../libjdkmidi/include/jdksmidi/world.h"/>
-    <File Name="../libjdkmidi/src/jdksmidi_advancedsequencer.cpp"/>
     <File Name="../libjdkmidi/src/jdksmidi_driver.cpp"/>
     <File Name="../libjdkmidi/src/jdksmidi_driverdump.cpp"/>
     <File Name="../libjdkmidi/src/jdksmidi_edittrack.cpp"/>
@@ -394,8 +390,6 @@
     <File Name="../libjdkmidi/src/jdksmidi_process.cpp"/>
     <File Name="../libjdkmidi/src/jdksmidi_queue.cpp"/>
     <File Name="../libjdkmidi/src/jdksmidi_sequencer.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_showcontrol.cpp"/>
-    <File Name="../libjdkmidi/src/jdksmidi_showcontrolhandler.cpp"/>
     <File Name="../libjdkmidi/src/jdksmidi_smpte.cpp"/>
     <File Name="../libjdkmidi/src/jdksmidi_sysex.cpp"/>
     <File Name="../libjdkmidi/src/jdksmidi_tempo.cpp"/>
@@ -445,7 +439,7 @@
       <CustomBuild Enabled="yes">
         <RebuildCommand/>
         <CleanCommand/>
-        <BuildCommand>python scons/scons.py config=debug</BuildCommand>
+        <BuildCommand>scons config=debug</BuildCommand>
         <PreprocessFileCommand/>
         <SingleFileCommand/>
         <MakefileGenerationCommand/>
@@ -493,7 +487,7 @@
       <CustomBuild Enabled="yes">
         <RebuildCommand/>
         <CleanCommand/>
-        <BuildCommand>python scons/scons.py config=release</BuildCommand>
+        <BuildCommand>scons config=release</BuildCommand>
         <PreprocessFileCommand/>
         <SingleFileCommand/>
         <MakefileGenerationCommand/>
@@ -543,7 +537,7 @@
       <CustomBuild Enabled="yes">
         <RebuildCommand/>
         <CleanCommand/>
-        <BuildCommand>C:\Python27\python.exe scons/scons.py config=debug WX_HOME=C:\wxWidgets-3.1.2 renderer=opengl -j3</BuildCommand>
+        <BuildCommand>scons config=debug WX_HOME=C:\wxWidgets-3.1.2 renderer=opengl -j3</BuildCommand>
         <PreprocessFileCommand/>
         <SingleFileCommand/>
         <MakefileGenerationCommand/>
@@ -591,7 +585,7 @@
       <CustomBuild Enabled="yes">
         <RebuildCommand/>
         <CleanCommand/>
-        <BuildCommand>C:\Python27\python.exe scons/scons.py config=release WX_HOME=C:\wxWidgets-3.0.1
+        <BuildCommand>scons config=release WX_HOME=C:\wxWidgets-3.0.1
 </BuildCommand>
         <PreprocessFileCommand/>
         <SingleFileCommand/>

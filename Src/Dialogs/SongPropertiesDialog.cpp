@@ -123,7 +123,7 @@ public:
         };
         
         m_keySigRadioBox = new wxRadioBox(this, ID_KEY_SIG_RADIOBOX, _("Symbols"), wxDefaultPosition, wxDefaultSize, 3, symbolTypeChoices, 1);
-        Connect(ID_KEY_SIG_RADIOBOX,wxEVT_COMMAND_RADIOBOX_SELECTED,(wxObjectEventFunction)&SongPropertiesDialog::OnKeySigRadioBoxSelect);
+        Connect(ID_KEY_SIG_RADIOBOX,wxEVT_COMMAND_RADIOBOX_SELECTED,wxCommandEventHandler(SongPropertiesDialog::OnKeySigRadioBoxSelect));
         keySymbolAmountBoxSizer->Add(m_keySigRadioBox, 1, wxALL, 5);
         
         #ifdef __WXMAC__
@@ -134,7 +134,7 @@ public:
         
         m_keySymbolAmountSpinCtrl = new wxSpinCtrl(this, ID_KEY_SYMBOL_AMOUNT_SPINCTRL, _T("0"), wxDefaultPosition, spinCtrlSize, 0, 0, MAX_KEY_SYMBOL_AMOUNT, 0);
         m_keySymbolAmountSpinCtrl->SetValue(_T("0"));
-        Connect(ID_KEY_SYMBOL_AMOUNT_SPINCTRL,wxEVT_COMMAND_SPINCTRL_UPDATED,(wxObjectEventFunction)&SongPropertiesDialog::OnSpinCtrlChange);
+        Connect(ID_KEY_SYMBOL_AMOUNT_SPINCTRL,wxEVT_COMMAND_SPINCTRL_UPDATED,wxSpinEventHandler(SongPropertiesDialog::OnSpinCtrlChange));
         keySymbolAmountBoxSizer->Add(m_keySymbolAmountSpinCtrl, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
        
 	    m_tonalitiesTextCtrl = new wxTextCtrl(this, wxID_ANY, wxT(""), wxDefaultPosition, wxDefaultSize,
@@ -457,5 +457,53 @@ namespace TestSongPropertiesDialog
 
         require_e(spinner_count, ==, 4, "number of spin controls in the dialog");
         require_e(too_narrow, ==, 0, "spin controls narrower than GTK needs");
+    }
+
+    /** Sends the events that the key signature controls send, and checks that the dialog reacts */
+    UNIT_TEST( TestKeySignatureEvents )
+    {
+        Sequence* seq = new Sequence(NULL, NULL, NULL, NULL, false);
+        TestSequenceProvider provider(seq);
+        AriaMaestosa::setCurrentSequenceProvider(&provider);
+
+        SongPropertiesDialog* dialog = new SongPropertiesDialog(seq);
+
+        wxRadioBox* key_type = NULL;
+        wxSpinCtrl* symbol_amount = NULL;
+        wxTextCtrl* tonalities = NULL;
+        const wxWindowList& children = dialog->GetChildren();
+        for (wxWindowList::const_iterator it = children.begin(); it != children.end(); ++it)
+        {
+            wxRadioBox* radio = dynamic_cast<wxRadioBox*>(*it);
+            if (radio != NULL) key_type = radio;
+            wxSpinCtrl* spinner = dynamic_cast<wxSpinCtrl*>(*it);
+            if (spinner != NULL and spinner->GetMax() == MAX_KEY_SYMBOL_AMOUNT) symbol_amount = spinner;
+            wxTextCtrl* text = dynamic_cast<wxTextCtrl*>(*it);
+            if (text != NULL and not text->IsEditable()) tonalities = text;
+        }
+        require(key_type != NULL and symbol_amount != NULL and tonalities != NULL, "key signature controls exist");
+
+        symbol_amount->Enable(false);
+
+        wxCommandEvent sharps_selected(wxEVT_COMMAND_RADIOBOX_SELECTED, key_type->GetId());
+        sharps_selected.SetInt(1);
+        key_type->SetSelection(1);
+        key_type->GetEventHandler()->ProcessEvent(sharps_selected);
+        const bool enabled = symbol_amount->IsEnabled();
+        const int amount = symbol_amount->GetValue();
+        const wxString one_sharp = tonalities->GetValue();
+
+        wxSpinEvent amount_changed(wxEVT_COMMAND_SPINCTRL_UPDATED, symbol_amount->GetId());
+        amount_changed.SetInt(3);
+        symbol_amount->GetEventHandler()->ProcessEvent(amount_changed);
+        const wxString three_sharps = tonalities->GetValue();
+
+        dialog->Destroy();
+        delete seq;
+
+        require(enabled, "choosing sharps enables the symbol amount");
+        require_e(amount, ==, 1, "choosing sharps selects one symbol");
+        require(not one_sharp.IsEmpty(), "choosing sharps shows the tonalities");
+        require(not three_sharps.IsEmpty() and three_sharps != one_sharp, "changing the amount updates the tonalities");
     }
 }

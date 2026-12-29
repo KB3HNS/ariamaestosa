@@ -32,6 +32,7 @@ addons:
     - libpng-dev
     - libwxgtk3.0-dev
     - pkg-config
+    - scons
     - zlib1g-dev
     - libasound2-dev
 
@@ -39,6 +40,6 @@ before_script:
   - if [[ "$TRAVIS_OS_NAME" == "osx" ]]; then brew update && brew bundle; fi
 
 script:
-  - if [[ "$TRAVIS_OS_NAME" == "osx" ]]; then python scons/scons.py -j3; fi
-  - if [[ "$TRAVIS_OS_NAME" != "osx" ]]; then python scons/scons.py -j3; fi
-  - if [[ "$TRAVIS_OS_NAME" == "osx" ]]; then python scons/scons.py install; fi
+  - if [[ "$TRAVIS_OS_NAME" == "osx" ]]; then scons -j3; fi
+  - if [[ "$TRAVIS_OS_NAME" != "osx" ]]; then scons -j3; fi
+  - if [[ "$TRAVIS_OS_NAME" == "osx" ]]; then scons install; fi
