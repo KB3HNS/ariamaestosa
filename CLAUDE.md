@@ -7,8 +7,21 @@ Aria Maestosa is a MIDI sequencer and editor written in C++ with wxWidgets.
 **A code change is not complete until a unit test that covers it passes.**
 
 - Add a new `UNIT_TEST` for the change, or extend an existing one, so that the changed behavior is exercised (see [Unit tests](#unit-tests)).
-- Build with `scons config=debug -j$(nproc)` and run the whole suite with `echo 0 | ./Aria --utest`. Every test must print `passed`. There must be no `FAILED` lines, and the run must not abort partway through.
-- Do not report a change as done, or commit it, while any test fails. If a test can't reasonably be written for a change, say so explicitly. Don't skip it silently.
+- Build from clean and run the whole suite with **both renderers**, `wxwidgets` and `opengl`. One renderer is not enough: each compiles code, and some tests, that the other leaves out.
+
+  ```sh
+  for r in wxwidgets opengl; do
+      scons -c renderer=$r > /dev/null
+      scons config=debug renderer=$r -j$(nproc) 2>&1 | tee build-$r.log
+      grep 'warning:' build-$r.log      # must print nothing
+      .github/run-utests.sh || break    # must report that all tests passed
+  done
+  rm -f build-*.log
+  ```
+
+- Both builds must finish with **no errors and no compiler warnings**, in the bundled libraries too. Fix the cause of a warning instead of silencing it. Start from `scons -c`, because an incremental build does not repeat the warnings of files it doesn't recompile.
+- With both renderers, every test must print `passed`. There must be no `FAILED` lines, and the run must not abort partway through.
+- Do not report a change as done, or commit it, while either build has warnings or any test fails. If a test can't reasonably be written for a change, say so explicitly. Don't skip it silently.
 
 ## Building
 
@@ -44,12 +57,13 @@ There is no separate test binary. Tests are compiled into `Aria` itself, and **o
 
 ```sh
 scons config=debug -j$(nproc)
-echo 0 | ./Aria --utest              # run all tests
+.github/run-utests.sh                # run all tests, exit with 1 unless they all pass
+echo 0 | ./Aria --utest              # run all tests, without checking the result
 echo 0 | ./Aria --utest | grep -v passed   # show only failures
 echo -1 | ./Aria --utest             # print the menu only, to find the IDs ("Invalid input" is expected)
 ```
 
-- Each test prints `passed` or `FAILED : <message>`, with ANSI colors. The process **always exits 0**, so check the output, not the exit code.
+- Each test prints `passed` or `FAILED : <message>`, with ANSI colors. The process **exits 0 even when tests fail**, so use `.github/run-utests.sh` or check the output, not the exit code.
 - The app is a wxWidgets GUI program, so `--utest` needs a display (`$DISPLAY` or Wayland). On a headless machine, wrap it in `xvfb-run`.
 - An `ASSERT` failure inside app code (as opposed to a `require` failure) aborts the whole process and dumps core. Tests after that one do not run. If the output stops partway through, the last `Running test case ...` line is the culprit.
 - The menu IDs depend on which tests exist, so they change when tests are added. Look them up again rather than hard-coding them.
