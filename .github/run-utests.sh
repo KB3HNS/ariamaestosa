@@ -18,19 +18,31 @@ trap 'rm -f "$log"' EXIT
 echo 0 | "$aria" --utest 2>&1 | sed $'s/\x1b\\[[0-9;]*m//g' | tee "$log"
 status=${PIPESTATUS[1]}
 
-started=$(grep -cE '^(> )?Running test case' "$log")
-passed=$(grep -cE '^(> )?Running test case.*passed$' "$log")
-echo "$passed of $started tests passed"
+# Libraries may print messages while a test runs, so the result of a test is not always on
+# the line that has its name. A test without a result counts as not passed.
+summary="$(awk '
+    function finish() { if (name != "") { print "error: did not pass: " name; name = "" } }
+    match($0, /Running test case [^ ]+\.\.\./) {
+        finish()
+        name = substr($0, RSTART + 18, RLENGTH - 21)
+        started++
+    }
+    name != "" && /, skipped\)/ { skipped++ }
+    name != "" && /FAILED :/    { finish() }
+    name != "" && /passed$/     { passed++; name = "" }
+    END {
+        finish()
+        printf "%d of %d tests passed (%d of them skipped)\n", passed, started, skipped
+        exit !(started > 0 && passed == started)
+    }' "$log")"
+all_passed=$?
+echo "$summary"
 
 if [ "$status" -ne 0 ]; then
     echo "error: Aria exited with status $status, the last test above probably crashed" >&2
     exit 1
 fi
-if [ "$started" -eq 0 ]; then
-    echo "error: no tests were run" >&2
-    exit 1
-fi
-if [ "$passed" -ne "$started" ] || grep -q 'FAILED' "$log"; then
-    echo "error: some tests did not pass" >&2
+if [ "$all_passed" -ne 0 ]; then
+    echo "error: some tests did not pass, or no tests were run" >&2
     exit 1
 fi
