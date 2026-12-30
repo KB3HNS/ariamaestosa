@@ -21,6 +21,7 @@
 #include "Editors/Editor.h"
 
 #include <wx/intl.h>
+#include <wx/event.h>
 
 namespace AriaMaestosa
 {
@@ -138,6 +139,11 @@ namespace AriaMaestosa
         PitchSign getKeySigSharpnessSignForLevel(const unsigned int level) const;
         
         int getMidiNoteForLevelAndSign(const unsigned int level, int sharpness);
+        
+        /** @return the level where the given note appears when written with the given sign (SHARP, FLAT
+          *         or NATURAL), whatever the key is, or -1 if it can't be written with this sign
+          */
+        int findLevelForSign(const int note, const int sign);
         
         /** @return what note is at given level */
         int levelToNote(const int level);
@@ -313,6 +319,12 @@ namespace AriaMaestosa
         virtual NotationType getNotationType() const { return SCORE; }
         
         virtual void processKeyPress(int keycode, bool commandDown, bool shiftDown);
+        
+        /** @return the sign that Ctrl and this key give to the selected notes, or -1 if none */
+        static int getSignForKey(const int keycode, const bool shiftDown);
+        
+        /** @return '#' or '%' if that's what the key types in the current keyboard layout, otherwise the key code */
+        static int getKeyCodeForSigns(const wxKeyEvent& evt);
     };
     
 }

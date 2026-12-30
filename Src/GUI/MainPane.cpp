@@ -48,6 +48,7 @@
 #include "Pickers/DrumPicker.h"
 #include "PreferencesData.h"
 #include "Editors/RelativeXCoord.h"
+#include "Editors/ScoreEditor.h"
 #include "Editors/KeyboardEditor.h"
 
 #include <wx/dcbuffer.h>
@@ -1439,7 +1440,11 @@ void MainPane::keyPressed(wxKeyEvent& evt)
     Editor* editor = gseq->getCurrentTrack()->getFocusedEditor();
     if (editor != NULL)
     {
-        editor->processKeyPress(keyCode, commandDown, shiftDown);
+        if (commandDown and editor->getNotationType() == SCORE) keyCode = ScoreEditor::getKeyCodeForSigns(evt);
+        
+        // On macOS, Cmd+Shift+3 and Cmd+Shift+5 take screenshots, so with Shift the physical Control key works too
+        // (elsewhere it's the same as 'commandDown')
+        editor->processKeyPress(keyCode, commandDown or (shiftDown and evt.RawControlDown()), shiftDown);
     }
 }
 

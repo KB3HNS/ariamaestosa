@@ -139,9 +139,12 @@ namespace AriaMaestosa
         /**
           * used for score editor. by default, the editor will choose a default sign to display accidentals.
           * however computers are not smart enough to guess correctly so the user has the possibility to
-          * tell explicitely what sign should be used to render that note (sharp, flat)
+          * tell explicitely what sign should be used to render that note (sharp, flat, natural)
           */
         short m_preferred_accidental_sign;
+        
+        /** pitch the note had when 'm_preferred_accidental_sign' was chosen */
+        short m_preferred_sign_pitch;
         
         /**
           * The pitch used by Aria is not a midi pitch, it is (131 - midi pitch), for the simple reason that high
@@ -227,8 +230,22 @@ namespace AriaMaestosa
         short getPitchID() const    { return m_pitch_ID;   }
         
         
-        short getPreferredAccidentalSign() const { return m_preferred_accidental_sign; }
-        void  setPreferredAccidentalSign(short newval) { m_preferred_accidental_sign = newval; }
+        /**
+          * @return the sign (see PitchSign) the user chose for this note, or -1 to use the default one.
+          *         A sign is chosen for a given pitch : it's ignored while the note has another pitch
+          *         (other than in another octave), and applies again if the note comes back.
+          */
+        short getPreferredAccidentalSign() const
+        {
+            return ((m_pitch_ID - m_preferred_sign_pitch) % 12 == 0 ? m_preferred_accidental_sign : -1);
+        }
+        
+        /** Choose the sign for the current pitch of the note; if the pitch changes too, set it first */
+        void  setPreferredAccidentalSign(short newval)
+        {
+            m_preferred_accidental_sign = newval;
+            m_preferred_sign_pitch      = m_pitch_ID;
+        }
 
         int  getVolume() const { return m_volume; }
         void setVolume(int vol);

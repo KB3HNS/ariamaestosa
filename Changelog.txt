@@ -1,4 +1,6 @@
 - Add vertical zoom for the keyboard, score and tablature editors
+- Add shortcuts to make notes sharp, flat or natural in the score editor (Ctrl with #, Shift+B and %)
+- Keep the chosen sign in the score editor for notes like Cb or E#
 - Fix tempo changes and lyrics being duplicated when reloading a file, which could crash debug builds
 - Fix order of tempo changes when several tracks of a MIDI file have some
 - Fix arrow keys on windows when using the OpenGL renderer
