@@ -54,4 +54,23 @@ namespace AriaMaestosa
         require_e(s[9],  ==, 98, "Vector sorted correctly");
         require_e(s[10], ==, 99, "Vector sorted correctly");
     }
+    
+    /** Compared by key only */
+    struct SortItem
+    {
+        int m_key, m_id;
+        SortItem(int key, int id) : m_key(key), m_id(id) {}
+        bool operator<(const SortItem& other) const { return m_key < other.m_key; }
+    };
+    
+    UNIT_TEST( PtrVectorSortIsStable )
+    {
+        const int keys[]     = { 5, 1, 5, 3, 1, 5 };
+        const int expected[] = { 1, 4, 3, 0, 2, 5 };
+        
+        ptr_vector<SortItem> v;
+        for (int n=0; n<6; n++) v.push_back( new SortItem(keys[n], n) );
+        v.insertionSort();
+        for (int n=0; n<6; n++) require_e(v[n].m_id, ==, expected[n], "sorted, and equal items keep their order");
+    }
 }

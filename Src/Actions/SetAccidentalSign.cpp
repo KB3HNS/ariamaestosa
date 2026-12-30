@@ -17,10 +17,8 @@
 #include "Actions/SetAccidentalSign.h"
 #include "Actions/EditAction.h"
 #include "Midi/Track.h"
-//#include "Editors/Editor.h"
 
 // FIXME(DESIGN): actions shouldn't rely on GUI classes
-#include "GUI/GraphicalTrack.h"
 #include "Editors/ScoreEditor.h"
 
 #include <wx/intl.h>
@@ -29,10 +27,11 @@ using namespace AriaMaestosa::Action;
 
 // ----------------------------------------------------------------------------------------------------------
 
-SetAccidentalSign::SetAccidentalSign(const int sign) :
+SetAccidentalSign::SetAccidentalSign(ScoreEditor* editor, const int sign) :
     //I18N: (undoable) action name
     SingleTrackAction( _("accidental change") )
 {
+    m_editor = editor;
     m_sign = sign;
 }
 
@@ -53,8 +52,9 @@ void SetAccidentalSign::undo()
     int n = 0;
     while ((current_note = relocator.getNextNote()) and current_note != NULL)
     {
-        current_note->setPreferredAccidentalSign( m_original_signs[n] );
+        // the sign is chosen for the current pitch, so restore the pitch first
         current_note->setPitchID( m_pitch[n] );
+        current_note->setPreferredAccidentalSign( m_original_signs[n] );
         n++;
     }
 }
@@ -75,7 +75,7 @@ void SetAccidentalSign::perform()
         m_original_signs.push_back( notes[n].getPreferredAccidentalSign() );
         m_pitch.push_back( notes[n].getPitchID() );
 
-        m_track->getGraphics()->getScoreEditor()->setNoteSign(m_sign, n);
+        m_editor->setNoteSign(m_sign, n);
         relocator.rememberNote( notes[n] );
 
         if (not played)

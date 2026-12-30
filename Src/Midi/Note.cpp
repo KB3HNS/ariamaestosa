@@ -25,6 +25,10 @@
 
 #include "irrXML/irrXML.h"
 
+#include <wx/ffile.h>
+#include <wx/filename.h>
+#include <wx/wfstream.h>
+
 #include <iostream>
 
 using namespace AriaMaestosa;
@@ -48,7 +52,7 @@ Note::Note(Track* parent,
 
     m_selected = false;
 
-    m_preferred_accidental_sign = -1;
+    setPreferredAccidentalSign(-1);
 }
 
 // ----------------------------------------------------------------------------------------------------------
@@ -254,6 +258,15 @@ void Note::setEndTick(const int ticks)
 #pragma mark Serialization
 #endif
 
+/** @return whether this pitch needs an accidental in the key of C */
+static bool isBlackKey(const int pitchID)
+{
+    const int remainder = pitchID % 12; // pitch IDs go down from B
+    return (remainder == 1 or remainder == 3 or remainder == 5 or remainder == 8 or remainder == 10);
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
 void Note::saveToFile(wxFileOutputStream& fileout)
 {
     writeData( wxT("  <note pitch=\"") + to_wxString(m_pitch_ID)  , fileout );
@@ -268,9 +281,11 @@ void Note::saveToFile(wxFileOutputStream& fileout)
         writeData( wxT("\" selected=\"") + wxString(m_selected ? wxT("true") : wxT("false")), fileout );
     }
 
-    if (m_preferred_accidental_sign != -1)
+    const int sign = getPreferredAccidentalSign();
+    if (sign != -1)
     {
-        writeData( wxT("\" accidentalsign=\"") + to_wxString(m_preferred_accidental_sign), fileout );
+        // 'explicitsign' tells this sign from the outdated ones that older versions left, see 'readFromFile'
+        writeData( wxT("\" accidentalsign=\"") + to_wxString(sign) + wxT("\" explicitsign=\"true"), fileout );
     }
 
     writeData( wxT("\"/>\n"), fileout );
@@ -321,7 +336,15 @@ bool Note::readFromFile(irr::io::IrrXMLReader* xml)
     else                  m_volume = 80;
 
     const char* accsign_c = xml->getAttributeValue("accidentalsign");
-    if (accsign_c != NULL) m_preferred_accidental_sign = atoi(accsign_c);
+    if (accsign_c != NULL)
+    {
+        // Older versions kept the sign when the pitch changed. It had no effect on notes that need no
+        // accidental in C, so ignore it there, otherwise e.g. a F could now appear as E#.
+        const char* explicit_c = xml->getAttributeValue("explicitsign");
+        const bool is_explicit = (explicit_c != NULL and strcmp(explicit_c, "true") == 0);
+        
+        if (is_explicit or isBlackKey(m_pitch_ID)) setPreferredAccidentalSign( atoi(accsign_c) );
+    }
 
     const char* fret_c = xml->getAttributeValue("fret");
     if (fret_c != NULL) fret = atoi(fret_c);
@@ -545,5 +568,79 @@ UNIT_TEST( TestFindNotePitch )
             "findNotePitch works correctly" );
 }
 
+// ----------------------------------------------------------------------------------------------------------
 
-
+namespace TestPreferredSign
+{
+    using namespace AriaMaestosa;
+    
+    /** Read a note from the given XML */
+    static void read(const wxString& xml_text, Note& note)
+    {
+        const wxString path = wxFileName::CreateTempFileName(wxT("aria_note"));
+        {
+            wxFileOutputStream out(path);
+            writeData(xml_text, out);
+        }
+        irr::io::IrrXMLReader* xml = irr::io::createIrrXMLReader( path.mb_str() );
+        bool success = false;
+        while (xml != NULL and xml->read())
+        {
+            if (xml->getNodeType() == irr::io::EXN_ELEMENT) success = note.readFromFile(xml);
+        }
+        delete xml;
+        wxRemoveFile(path);
+        require(success, "the note can be read");
+    }
+    
+    static int signFromFile(const wxString& attributes)
+    {
+        Note note(NULL);
+        read(wxT("<note start=\"0\" end=\"10\" ") + attributes + wxT("/>"), note);
+        return note.getPreferredAccidentalSign();
+    }
+    
+    UNIT_TEST( TestSignFollowsPitch )
+    {
+        Note note(NULL, 60, 0, 10, 80);
+        require_e(note.getPreferredAccidentalSign(), ==, -1, "no sign by default");
+        note.setPreferredAccidentalSign(FLAT);
+        require_e(note.getPreferredAccidentalSign(), ==, (int)FLAT, "sign is set");
+        note.setPitchID(59);
+        require_e(note.getPreferredAccidentalSign(), ==, -1, "sign ignored for another pitch");
+        note.setPitchID(48);
+        require_e(note.getPreferredAccidentalSign(), ==, (int)FLAT, "sign kept in another octave");
+        note.setPitchID(60);
+        require_e(note.getPreferredAccidentalSign(), ==, (int)FLAT, "sign applies again");
+    }
+    
+    UNIT_TEST( TestSaveAndLoadSign )
+    {
+        const wxString path = wxFileName::CreateTempFileName(wxT("aria_note"));
+        {
+            Note note(NULL, 60, 0, 10, 80);
+            note.setPreferredAccidentalSign(FLAT);
+            wxFileOutputStream out(path);
+            note.saveToFile(out);
+        }
+        wxString saved;
+        {
+            wxFFile file(path);
+            file.ReadAll(&saved);
+        }
+        wxRemoveFile(path);
+        
+        Note loaded(NULL);
+        read(saved, loaded);
+        require_e(loaded.getPitchID(), ==, 60, "pitch is loaded");
+        require_e(loaded.getPreferredAccidentalSign(), ==, (int)FLAT, "Cb is loaded");
+    }
+    
+    /** Files of older versions can have outdated signs */
+    UNIT_TEST( TestLoadSignFromOlderVersion )
+    {
+        require_e(signFromFile(wxT("pitch=\"61\" accidentalsign=\"1\"")), ==, (int)FLAT, "Bb is kept");
+        require_e(signFromFile(wxT("pitch=\"54\" accidentalsign=\"0\"")), ==, -1, "F doesn't become E#");
+        require_e(signFromFile(wxT("pitch=\"54\"")), ==, -1, "no sign");
+    }
+}

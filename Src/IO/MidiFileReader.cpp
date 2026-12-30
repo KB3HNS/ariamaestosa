@@ -17,12 +17,15 @@
 #include "AriaCore.h"
 #include "GUI/GraphicalSequence.h"
 #include "IO/MidiFileReader.h"
+#include "GUI/ImageProvider.h"
 #include "IO/IOUtils.h"
 #include "Midi/CommonMidiUtils.h"
 #include "Midi/MeasureData.h"
 #include "Midi/Sequence.h"
 #include "Midi/Track.h"
 #include "PreferencesData.h"
+#include "UnitTest.h"
+#include "UnitTestUtils.h"
 
 #include "jdksmidi/world.h"
 #include "jdksmidi/track.h"
@@ -34,6 +37,8 @@
 
 #include <cmath>
 #include <string>
+#include <wx/ffile.h>
+#include <wx/filename.h>
 #include <wx/intl.h>
 
 class AriaMIDIFileReadMultiTrack : public jdksmidi::MIDIFileReadMultiTrack
@@ -594,6 +599,8 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
             }
         }
 
+        // events come track by track, so they are out of order if several tracks have some
+        sequence->sortTempoEvents();
         sequence->sortTextEvents();
 
         // check if we're in one-track-one-channel mode. by the way, make sure all tracks with the
@@ -688,3 +695,69 @@ bool AriaMaestosa::loadMidiFile(GraphicalSequence* gseq, wxString filepath, std:
     return true;
 }
 
+// ----------------------------------------------------------------------------------------------------------
+
+#ifdef RENDERER_WXWIDGETS
+// creating tracks needs images, and with the OpenGL renderer they can't be loaded without a window
+
+namespace TestMidiFileReader
+{
+    using namespace AriaMaestosa;
+    
+    UNIT_TEST( TestReloadMidiFile )
+    {
+        // 120 ticks per beat; both tracks have a note and tempo changes
+        const unsigned char midi[] =
+        {
+            'M','T','h','d', 0,0,0,6, 0,1, 0,2, 0,120,
+            
+            'M','T','r','k', 0,0,0,38,
+            0,        0xFF,0x51,3, 0x07,0xA1,0x20, // main tempo
+            0,        0x90,60,100,
+            60,       0xFF,0x51,3, 0x06,0x1A,0x80, // tick 60
+            60,       0x80,60,0,
+            0x81,0x70,0xFF,0x51,3, 0x09,0x27,0xC0, // tick 360
+            0,        0xFF,0x01,0,
+            0,        0xFF,0x2F,0,
+            
+            'M','T','r','k', 0,0,0,25,
+            0,        0x91,64,100,
+            100,      0xFF,0x51,3, 0x07,0xA1,0x20, // tick 100
+            0,        0xFF,0x05,2, 'l','a',
+            20,       0x81,64,0,
+            0,        0xFF,0x2F,0
+        };
+        
+        const wxString path = wxFileName::CreateTempFileName(wxT("aria_midi"));
+        {
+            wxFFile file(path, wxT("wb"));
+            file.Write(midi, sizeof(midi));
+        }
+        
+        if (not ImageProvider::imagesLoaded())
+        {
+            if (wxImage::FindHandler(wxBITMAP_TYPE_PNG) == NULL) wxInitAllImageHandlers();
+            ImageProvider::loadImages();
+        }
+        OwnerPtr<GraphicalSequence> gseq( new GraphicalSequence(new Sequence(NULL, NULL, NULL, NULL, false)) );
+        Sequence* seq = gseq->getModel();
+        TestSequenceProvider provider(seq);
+        AriaMaestosa::setCurrentSequenceProvider(&provider);
+        
+        for (int n=0; n<2; n++)
+        {
+            std::set<wxString> warnings;
+            const bool success = AriaMaestosa::loadMidiFile(gseq, path, warnings);
+            if (n == 1) wxRemoveFile(path);
+            
+            require(success, "file can be read");
+            require_e(seq->getTrackAmount(), ==, 2, "track amount");
+            require_e(seq->getTextEventAmount(), ==, 1, "text events are not duplicated");
+            require_e(seq->getTempoEventAmount(), ==, 3, "tempo events are not duplicated");
+            require_e(seq->getTempoEvent(0)->getTick(), ==, 60,  "tempo events are in order");
+            require_e(seq->getTempoEvent(1)->getTick(), ==, 100, "tempo events are in order");
+            require_e(seq->getTempoEvent(2)->getTick(), ==, 360, "tempo events are in order");
+        }
+    }
+}
+#endif

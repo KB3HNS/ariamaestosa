@@ -51,6 +51,7 @@ namespace AriaMaestosa
             
             // vertical movements in score require a little more than others because of possible accidentals
             std::vector<short> undo_pitch; // for SCORE_VERTICAL mode
+            std::vector<short> undo_sign;  // for SCORE_VERTICAL mode
             std::vector<short> undo_fret;  // for GUITAR_VERTICAL mode
             std::vector<short> undo_string;
             

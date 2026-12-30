@@ -181,6 +181,9 @@ namespace AriaMaestosa
         void mouseLeftWindow(wxMouseEvent& event);
 
         void keyPressed(wxKeyEvent& event);
+        
+        /** @return whether the toolkit could use this key to move the keyboard focus to another control */
+        static bool isNavigationKey(const int keycode);
         void keyReleased(wxKeyEvent& event);
 
         void instrumentPopupSelected(wxCommandEvent& evt);

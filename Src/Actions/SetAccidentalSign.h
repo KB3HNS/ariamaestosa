@@ -22,6 +22,7 @@
 namespace AriaMaestosa
 {
     class Track;
+    class ScoreEditor;
     namespace Action
     {
         
@@ -30,6 +31,7 @@ namespace AriaMaestosa
          */
         class SetAccidentalSign : public SingleTrackAction
         {
+            ScoreEditor* m_editor;
             int m_sign;
             friend class AriaMaestosa::Track;
             
@@ -40,7 +42,7 @@ namespace AriaMaestosa
             
         public:
             
-            SetAccidentalSign(const int sign);
+            SetAccidentalSign(ScoreEditor* editor, const int sign);
             void perform();
             void undo();
             virtual ~SetAccidentalSign();

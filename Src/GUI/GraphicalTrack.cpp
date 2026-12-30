@@ -906,15 +906,15 @@ bool GraphicalTrack::processMouseDown(RelativeXCoord mousex, int mousey)
             // sharp/flat signs
             if ( m_sharp_flat_picker->getItem(0).clickIsOnThisWidget(winX, mousey) )
             {
-                m_track->action( new Action::SetAccidentalSign(SHARP) );
+                m_track->action( new Action::SetAccidentalSign(m_score_editor, SHARP) );
             }
             else if ( m_sharp_flat_picker->getItem(1).clickIsOnThisWidget(winX, mousey) )
             {
-                m_track->action( new Action::SetAccidentalSign(FLAT) );
+                m_track->action( new Action::SetAccidentalSign(m_score_editor, FLAT) );
             }
             else if ( m_sharp_flat_picker->getItem(2).clickIsOnThisWidget(winX, mousey) )
             {
-                m_track->action( new Action::SetAccidentalSign(NATURAL) );
+                m_track->action( new Action::SetAccidentalSign(m_score_editor, NATURAL) );
             }
         }
 

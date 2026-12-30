@@ -390,7 +390,8 @@ namespace AriaMaestosa
             // empty j needs to be compared against -1
             for(int j=(int)start; j<(int)contentsVector.size()-1; j++)
             {
-                if(*(contentsVector[j])<*(contentsVector[j+1])) continue;
+                // elements that compare equal stay in the same order
+                if (not (*(contentsVector[j+1]) < *(contentsVector[j]))) continue;
                 // Now search the proper place for m_contents_vector[j+1] 
                 // in the sorted section contentsVectot[start:j]
                 TYPE* t = contentsVector[j+1];

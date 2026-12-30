@@ -16,6 +16,8 @@
 
 #include "Actions/EditAction.h"
 #include "Actions/AddNote.h"
+#include "Actions/MoveNotes.h"
+#include "Actions/SetAccidentalSign.h"
 #include "Actions/ShiftBySemiTone.h"
 #include "Analysers/ScoreAnalyser.h"
 #include "Editors/ScoreEditor.h"
@@ -35,9 +37,15 @@
 #include "Renderers/RenderAPI.h"
 
 #include "AriaCore.h"
+#include "UnitTest.h"
+#include "UnitTestUtils.h"
 
 #include <string>
 #include <algorithm>
+
+#ifdef __WXMSW__
+#include <wx/msw/wrapwin.h>
+#endif
 
 /**
  * Explainations:
@@ -177,20 +185,25 @@ int ScoreMidiConverter::noteToLevel(const Note* noteObj, const int note, PitchSi
     PitchSign answer_sign = PITCH_SIGN_NONE;
     int answer_level = -1;
 
-    if (current_type == SHARP_OR_FLAT)
+    // first check if there's a user-specified sign, even if the note could be displayed without it
+    // (e.g. Cb is displayed as such and not as B)
+    const int preferred_sign = (noteObj != NULL ? noteObj->getPreferredAccidentalSign() : -1);
+    const int preferred_level = (preferred_sign != -1 ? findLevelForSign(note, preferred_sign) : -1);
+
+    if (preferred_level != -1)
     {
-        // decide whether to use a flat or a sharp to display this note
-        // first check if there's a user-specified sign. otherwise pick default (quite arbitrarly)
-        bool useFlats = false;
-        if (noteObj != NULL and noteObj->getPreferredAccidentalSign() != -1)
+        answer_level = preferred_level;
+        
+        // no need to show what the key signature already says
+        if (m_score_notes_sharpness[ levelToNote7(answer_level) ] != preferred_sign)
         {
-            if      (noteObj->getPreferredAccidentalSign() == SHARP) useFlats = false;
-            else if (noteObj->getPreferredAccidentalSign() == FLAT)  useFlats = true;
+            answer_sign = PitchSign(preferred_sign);
         }
-        else
-        {
-            useFlats = goingInFlats();
-        }
+    }
+    else if (current_type == SHARP_OR_FLAT)
+    {
+        // decide whether to use a flat or a sharp to display this note (quite arbitrarly)
+        const bool useFlats = goingInFlats();
 
         if (useFlats and (note-1)>0)
         {
@@ -251,26 +264,12 @@ int ScoreMidiConverter::noteToLevel(const Note* noteObj, const int note, PitchSi
                     else if (current_accidental != answer_sign and
                             (answer_sign == NATURAL or answer_sign == PITCH_SIGN_NONE))
                     {
-                        const int accidentalType = m_accidental_score_notes_sharpness[ levelToNote(answer_level) ];
-                        // we left the original key by adding a sharp of flat,
-                        // and now we come back to the original key. show a
-                        // natural sign
-                        if (accidentalType == FLAT or accidentalType == SHARP)
+                        // we left the original key with an accidental, and now we come back to it.
+                        // show again the sign this line has in the key signature, or a natural sign
+                        // if it has none
+                        if (answer_sign == PITCH_SIGN_NONE)
                         {
-                            answer_sign = NATURAL;
-                        }
-                        // we left the key by using a natural accidental on a key
-                        // flat/sharp, and now we're coming back on the original key
-                        // so show again the original sign
-                        else if (accidentalType == NATURAL /*and answer_sign == PITCH_SIGN_NONE*/)
-                        {
-                            answer_sign = getKeySigSharpnessSignForLevel( answer_level );
-                        }
-                        else if (accidentalType == PITCH_SIGN_NONE)
-                        {
-                            // FIXME - not sure this is appropriate
-                            std::cout << "WARNING: accidentalType == PITCH_SIGN_NONE :(" << std::endl;
-                            answer_sign = NATURAL;
+                            answer_sign = m_score_notes_sharpness[ levelToNote7(answer_level) ];
                         }
                     }
 
@@ -298,6 +297,17 @@ int ScoreMidiConverter::noteToLevel(const Note* noteObj, const int note, PitchSi
 
     if (sign != NULL) *sign = answer_sign;
     return answer_level;
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+int ScoreMidiConverter::findLevelForSign(const int note, const int sign)
+{
+    for (int level=0; level<LEVEL_AMOUNT; level++)
+    {
+        if (getMidiNoteForLevelAndSign(level, sign) == note) return level;
+    }
+    return -1;
 }
 
 // ----------------------------------------------------------------------------------------------------------
@@ -389,7 +399,7 @@ void ScoreMidiConverter::updateConversionData()
 
 int ScoreMidiConverter::getMidiNoteForLevelAndSign(const unsigned int level, int sharpness)
 {
-    if (level > 73) return -1;
+    if (level >= 73) return -1;
 
     if      (sharpness == PITCH_SIGN_NONE) return levelToNote(level);
     else if (sharpness == NATURAL)         return m_level_to_natural_note[level];
@@ -502,8 +512,7 @@ void ScoreEditor::setNoteSign(const int sign, const int noteID)
     Note* note = m_track->getNote(noteID);
     note->setPitchID( new_pitch );
 
-    if (sign != NATURAL) note->setPreferredAccidentalSign( sign );
-
+    note->setPreferredAccidentalSign( sign );
 }
 
 // ----------------------------------------------------------------------------------------------------------
@@ -1754,6 +1763,10 @@ void ScoreEditor::moveNote(Note& note, const int relativeX, const int relativeY)
             {
                 // reject illegal notes
                 note.setPitchID( m_converter->levelToNote(noteLevel) );
+                
+                // The sign was chosen for the previous line. Forget it, because the pitch may be the same
+                // on the new line (E# and F), and the note would then stay where it is.
+                note.setPreferredAccidentalSign(-1);
             }
             /*
         }
@@ -1796,8 +1809,67 @@ void ScoreEditor::selectNotesInRect(RelativeXCoord& mousex_current, int mousey_c
 
 // ----------------------------------------------------------------------------------------------------------
 
+int ScoreEditor::getSignForKey(const int keycode, const bool shiftDown)
+{
+    // the characters that look like the signs, wherever they are on the keyboard
+    if (keycode == '#') return SHARP;
+    if (keycode == '%') return NATURAL;
+    
+    if (shiftDown)
+    {
+        if (keycode == 'B' or keycode == 'b') return FLAT;
+        
+        // The keys that have these characters on a US keyboard. They also work on the layouts where
+        // the characters are elsewhere.
+        if (keycode == '3') return SHARP;
+        if (keycode == '5') return NATURAL;
+    }
+    return -1;
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+int ScoreEditor::getKeyCodeForSigns(const wxKeyEvent& evt)
+{
+    // The key code is often the one of the key without Shift, so find out which character is really typed
+#if defined(__WXGTK__)
+    // this is the X11 keysym, equal to the character code for ASCII characters
+    const int typed = evt.GetRawKeyCode();
+    if (typed == '#' or typed == '%') return typed;
+#elif defined(__WXMSW__)
+    const wchar_t characters[] = { L'#', L'%' };
+    for (int n=0; n<2; n++)
+    {
+        const SHORT scan = VkKeyScanW(characters[n]);
+        if (scan == -1) continue; // not on this keyboard
+        
+        const bool needs_shift = (HIBYTE(scan) & 1) != 0;
+        const bool needs_alt   = (HIBYTE(scan) & 4) != 0;
+        if (LOBYTE(scan) == evt.GetRawKeyCode() and needs_shift == evt.ShiftDown() and needs_alt == evt.AltDown())
+        {
+            return characters[n];
+        }
+    }
+#endif
+    return evt.GetKeyCode();
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
 void ScoreEditor::processKeyPress(int keycode, bool commandDown, bool shiftDown)
 {
+    if (commandDown)
+    {
+        // same as the sharp/flat/natural buttons in the header of the track
+        const int sign = getSignForKey(keycode, shiftDown);
+        if (sign != -1)
+        {
+            m_track->action( new Action::SetAccidentalSign(this, sign) );
+            Display::render();
+            return;
+        }
+    }
+    
     if (commandDown or shiftDown)
     {
         if (keycode == WXK_UP)
@@ -1819,3 +1891,263 @@ void ScoreEditor::processKeyPress(int keycode, bool commandDown, bool shiftDown)
     Editor::processKeyPress(keycode, commandDown, shiftDown);
 }
 
+// ----------------------------------------------------------------------------------------------------------
+// ----------------------------------------------------------------------------------------------------------
+
+namespace TestAccidentalSigns
+{
+    using namespace AriaMaestosa;
+    
+    // pitch IDs go down when the pitch goes up
+    const int C5 = 59;
+    const int B4 = C5 + 1;
+    
+    /** A converter for a given key, and one note */
+    struct ConverterFixture
+    {
+        OwnerPtr<GraphicalSequence> m_gseq;
+        ScoreMidiConverter m_converter;
+        
+        ConverterFixture() : m_gseq( new GraphicalSequence(new Sequence(NULL, NULL, NULL, NULL, false)) ),
+                             m_converter(m_gseq)
+        {
+            m_converter.updateConversionData();
+        }
+        
+        void setKeySign(Note7 note, PitchSign sign)
+        {
+            m_converter.setNoteSharpness(note, sign);
+            m_converter.updateConversionData();
+        }
+        
+        /** Check on which line (named by 'line', in the key of C) and with which sign a note is displayed */
+        void check(int pitch, int preferred_sign, Note7 line, PitchSign expected_sign, const char* what)
+        {
+            m_converter.resetAccidentalsForNewRender();
+            checkNext(pitch, preferred_sign, line, expected_sign, what);
+        }
+        
+        /** Same, but after the previous note in the same measure */
+        void checkNext(int pitch, int preferred_sign, Note7 line, PitchSign expected_sign, const char* what)
+        {
+            Note note(NULL, pitch, 0, 100, 80);
+            note.setPreferredAccidentalSign(preferred_sign);
+            
+            PitchSign sign;
+            const int level = m_converter.noteToLevel(&note, &sign);
+            require(level != -1, what);
+            require_e(m_converter.levelToNote7(level), ==, (int)line, what);
+            require_e((int)sign, ==, (int)expected_sign, what);
+            require_e(m_converter.noteToLevel(&note), ==, level, what);
+        }
+    };
+    
+    UNIT_TEST( TestExplicitSignsInC )
+    {
+        ConverterFixture f;
+        f.check(C5,     -1,      NOTE_7_C, PITCH_SIGN_NONE, "C by default");
+        f.check(B4,     -1,      NOTE_7_B, PITCH_SIGN_NONE, "B by default");
+        f.check(B4,     FLAT,    NOTE_7_C, FLAT,            "Cb");
+        f.check(C5,     SHARP,   NOTE_7_B, SHARP,           "B#");
+        f.check(C5 - 4, FLAT,    NOTE_7_F, FLAT,            "Fb");
+        f.check(C5 - 5, SHARP,   NOTE_7_E, SHARP,           "E#");
+        f.check(C5 - 1, -1,      NOTE_7_C, SHARP,           "C# by default");
+        f.check(C5 - 1, FLAT,    NOTE_7_D, FLAT,            "Db");
+        f.check(C5,     NATURAL, NOTE_7_C, PITCH_SIGN_NONE, "natural not shown when useless");
+        f.check(C5 - 2, FLAT,    NOTE_7_D, PITCH_SIGN_NONE, "D can't be written with a flat");
+    }
+    
+    UNIT_TEST( TestExplicitSignsInOtherKeys )
+    {
+        ConverterFixture f;
+        f.setKeySign(NOTE_7_B, FLAT);
+        f.check(B4 + 1, -1,      NOTE_7_B, PITCH_SIGN_NONE, "Bb is in the key of F");
+        f.check(B4 + 1, FLAT,    NOTE_7_B, PITCH_SIGN_NONE, "Bb needs no sign in the key of F");
+        f.check(B4 + 1, SHARP,   NOTE_7_A, SHARP,           "A# in the key of F");
+        f.check(B4,     -1,      NOTE_7_B, NATURAL,         "B natural in the key of F");
+        f.check(B4,     FLAT,    NOTE_7_C, FLAT,            "Cb in the key of F");
+        
+        // when C is flat too, B is written Cb unless told otherwise
+        f.setKeySign(NOTE_7_C, FLAT);
+        f.check(B4,     -1,      NOTE_7_C, PITCH_SIGN_NONE, "Cb is in the key");
+        f.check(B4,     NATURAL, NOTE_7_B, NATURAL,         "explicit B natural");
+    }
+    
+    UNIT_TEST( TestSignsLastOneMeasure )
+    {
+        ConverterFixture f;
+        f.check    (B4, FLAT, NOTE_7_C, FLAT,            "Cb");
+        f.checkNext(B4, FLAT, NOTE_7_C, PITCH_SIGN_NONE, "second Cb needs no sign");
+        f.checkNext(C5, -1,   NOTE_7_C, NATURAL,         "C after Cb needs a natural sign");
+        f.checkNext(C5, -1,   NOTE_7_C, PITCH_SIGN_NONE, "second C needs no sign");
+        
+        // coming back to the key signature after the opposite sign
+        f.setKeySign(NOTE_7_B, FLAT);
+        f.check    (C5,     SHARP, NOTE_7_B, SHARP,           "B# in the key of F");
+        f.checkNext(B4 + 1, -1,    NOTE_7_B, FLAT,            "Bb after B#");
+        f.checkNext(B4 + 1, -1,    NOTE_7_B, PITCH_SIGN_NONE, "second Bb needs no sign");
+    }
+    
+    UNIT_TEST( TestShortcutKeys )
+    {
+        require_e(ScoreEditor::getSignForKey('#', true),  ==, (int)SHARP,   "#");
+        require_e(ScoreEditor::getSignForKey('B', true),  ==, (int)FLAT,    "B");
+        require_e(ScoreEditor::getSignForKey('%', true),  ==, (int)NATURAL, "%");
+        require_e(ScoreEditor::getSignForKey('#', false), ==, (int)SHARP,   "# on layouts where it needs no Shift");
+        require_e(ScoreEditor::getSignForKey('3', true),  ==, (int)SHARP,   "Shift+3");
+        require_e(ScoreEditor::getSignForKey('5', true),  ==, (int)NATURAL, "Shift+5");
+        require_e(ScoreEditor::getSignForKey('3', false), ==, -1, "Ctrl+3 is for the grid");
+        require_e(ScoreEditor::getSignForKey('5', false), ==, -1, "Ctrl+5 is for the grid");
+        require_e(ScoreEditor::getSignForKey('4', true),  ==, -1, "4 is not a shortcut");
+        require_e(ScoreEditor::getSignForKey(WXK_UP, true), ==, -1, "arrows are not shortcuts");
+    }
+    
+#ifdef __WXGTK__
+    static int keyCodeFor(int key_code, int typed)
+    {
+        wxKeyEvent evt(wxEVT_KEY_DOWN);
+        evt.m_keyCode = key_code;
+        evt.m_rawCode = typed;
+        return ScoreEditor::getKeyCodeForSigns(evt);
+    }
+    
+    UNIT_TEST( TestTypedCharacter )
+    {
+        require_e(keyCodeFor('3', '#'), ==, (int)'#', "US # is Shift+3");
+        require_e(keyCodeFor('5', '%'), ==, (int)'%', "US and German % is Shift+5");
+        require_e(keyCodeFor(0xD9, '%'), ==, (int)'%', "French % is Shift and another key");
+        require_e(keyCodeFor('B', 'B'), ==, (int)'B', "letters");
+        require_e(keyCodeFor('3', 0xA7), ==, (int)'3', "German Shift+3 is another character");
+        require_e(keyCodeFor(WXK_UP, 0xFF52), ==, (int)WXK_UP, "arrows");
+    }
+#endif
+    
+#ifdef RENDERER_WXWIDGETS
+    // creating tracks needs images, and with the OpenGL renderer they can't be loaded without a window
+    
+    UNIT_TEST( TestSetSignAndUndo )
+    {
+        OwnerPtr<GraphicalSequence> gseq( new GraphicalSequence(new Sequence(NULL, NULL, NULL, NULL, false)) );
+        TestSequenceProvider provider( gseq->getModel() );
+        AriaMaestosa::setCurrentSequenceProvider(&provider);
+        if (not ImageProvider::imagesLoaded())
+        {
+            if (wxImage::FindHandler(wxBITMAP_TYPE_PNG) == NULL) wxInitAllImageHandlers();
+            ImageProvider::loadImages();
+        }
+        
+        Sequence* seq = gseq->getModel();
+        Track* track = seq->addTrack();
+        track->setNotationType(SCORE, true);
+        {
+            OwnerPtr<Sequence::Import> import( seq->startImport() );
+            track->addNote_import(C5,     0,   100, 80, -1);
+            track->addNote_import(C5 - 2, 200, 300, 80, -1);
+        }
+        track->selectNote(ALL_NOTES, false, true);
+        track->selectNote(0, true, true);
+        
+        ScoreEditor* editor = gseq->getGraphicsFor(track)->getScoreEditor();
+        ScoreMidiConverter* converter = editor->getScoreMidiConverter();
+        const Note* note = track->getNote(0);
+        const int c_level = converter->noteToLevel(note);
+        
+        track->action( new Action::SetAccidentalSign(editor, FLAT) );
+        require_e(note->getPitchID(), ==, B4, "C becomes Cb");
+        require_e(converter->noteToLevel(note), ==, c_level, "Cb stays on the line of C");
+        require_e(track->getNotePitchID(1), ==, C5 - 2, "other notes don't change");
+        
+        track->action( new Action::SetAccidentalSign(editor, FLAT) );
+        require_e(note->getPitchID(), ==, B4, "Cb stays Cb");
+        
+        track->action( new Action::SetAccidentalSign(editor, SHARP) );
+        require_e(note->getPitchID(), ==, C5 - 1, "Cb becomes C#");
+        
+        track->action( new Action::SetAccidentalSign(editor, NATURAL) );
+        require_e(note->getPitchID(), ==, C5, "C# becomes C");
+        require_e(converter->noteToLevel(note), ==, c_level, "C is on its line");
+        
+        seq->undo();
+        seq->undo();
+        require_e(note->getPitchID(), ==, B4, "undo restores the pitch");
+        require_e(converter->noteToLevel(note), ==, c_level, "undo restores the sign");
+        
+        // moving by semitones uses the default signs again
+        track->action( new Action::ShiftBySemiTone(-1, SELECTED_NOTES) );
+        require_e(note->getPitchID(), ==, C5, "Cb moved up");
+        require_e(converter->noteToLevel(note), ==, c_level, "displayed as C and not as B#");
+        seq->undo();
+        require_e(converter->noteToLevel(note), ==, c_level, "Cb again after undo");
+        
+        seq->undo();
+        seq->undo();
+        require_e(note->getPitchID(), ==, C5, "everything is undone");
+        require_e(note->getPreferredAccidentalSign(), ==, -1, "no sign is left");
+    }
+    
+    /** Give a sign to a whole scale, then move it line by line: no note may stay behind */
+    static void checkMoveScale(const int sign, const int direction)
+    {
+        OwnerPtr<GraphicalSequence> gseq( new GraphicalSequence(new Sequence(NULL, NULL, NULL, NULL, false)) );
+        TestSequenceProvider provider( gseq->getModel() );
+        AriaMaestosa::setCurrentSequenceProvider(&provider);
+        if (not ImageProvider::imagesLoaded())
+        {
+            if (wxImage::FindHandler(wxBITMAP_TYPE_PNG) == NULL) wxInitAllImageHandlers();
+            ImageProvider::loadImages();
+        }
+        
+        Sequence* seq = gseq->getModel();
+        Track* track = seq->addTrack();
+        track->setNotationType(SCORE, true);
+        
+        const int COUNT = 7;
+        const int scale[COUNT] = { C5, C5 - 2, C5 - 4, C5 - 5, C5 - 7, C5 - 9, C5 - 11 };
+        {
+            OwnerPtr<Sequence::Import> import( seq->startImport() );
+            for (int n=0; n<COUNT; n++) track->addNote_import(scale[n], n*100, n*100 + 50, 80, -1);
+        }
+        track->selectNote(ALL_NOTES, true, true);
+        
+        ScoreEditor* editor = gseq->getGraphicsFor(track)->getScoreEditor();
+        ScoreMidiConverter* converter = editor->getScoreMidiConverter();
+        const int c_level = converter->noteToLevel( track->getNote(0) );
+        
+        track->action( new Action::SetAccidentalSign(editor, sign) );
+        int pitch[COUNT];
+        for (int n=0; n<COUNT; n++)
+        {
+            pitch[n] = track->getNotePitchID(n);
+            require_e(converter->noteToLevel( track->getNote(n) ), ==, c_level - n, "a sign keeps notes on their line");
+        }
+        
+        const int STEPS = 8; // more than an octave, and as many as can be undone
+        for (int step=1; step<=STEPS; step++)
+        {
+            track->action( new Action::MoveNotes(editor, 0, direction, SELECTED_NOTES) );
+            for (int n=0; n<COUNT; n++)
+            {
+                require_e(converter->noteToLevel( track->getNote(n) ), ==, c_level - n + step*direction,
+                          "every note moves by one line");
+            }
+        }
+        
+        for (int step=0; step<STEPS; step++) seq->undo();
+        for (int n=0; n<COUNT; n++)
+        {
+            require_e(track->getNotePitchID(n), ==, pitch[n], "undo restores the pitch");
+            require_e(converter->noteToLevel( track->getNote(n) ), ==, c_level - n, "undo restores the sign");
+        }
+    }
+    
+    UNIT_TEST( TestMoveNotesWithSigns )
+    {
+        const int signs[] = { SHARP, FLAT, NATURAL };
+        for (int n=0; n<3; n++)
+        {
+            checkMoveScale(signs[n], -1);
+            checkMoveScale(signs[n], 1);
+        }
+    }
+#endif
+}
