@@ -64,6 +64,7 @@ void MoveNotes::undo()
         if (m_move_mode == SCORE_VERTICAL or m_move_mode == DRUMS_VERTICAL)
         {
             current_note->setPitchID( undo_pitch[n] );
+            current_note->setPreferredAccidentalSign( undo_sign[n] );
             m_editor->moveNote(*current_note, -m_relativeX, 0);
             n++;
         }
@@ -171,6 +172,7 @@ void MoveNotes::doMoveOneNote(const int noteID)
     if (m_move_mode == SCORE_VERTICAL or m_move_mode == DRUMS_VERTICAL)
     {
         undo_pitch.push_back( notes[noteID].getPitchID() );
+        undo_sign.push_back( notes[noteID].getPreferredAccidentalSign() );
     }
     else if (m_move_mode == GUITAR_VERTICAL)
     {

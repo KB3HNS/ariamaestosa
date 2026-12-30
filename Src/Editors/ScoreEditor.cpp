@@ -16,6 +16,7 @@
 
 #include "Actions/EditAction.h"
 #include "Actions/AddNote.h"
+#include "Actions/MoveNotes.h"
 #include "Actions/SetAccidentalSign.h"
 #include "Actions/ShiftBySemiTone.h"
 #include "Analysers/ScoreAnalyser.h"
@@ -1762,6 +1763,10 @@ void ScoreEditor::moveNote(Note& note, const int relativeX, const int relativeY)
             {
                 // reject illegal notes
                 note.setPitchID( m_converter->levelToNote(noteLevel) );
+                
+                // The sign was chosen for the previous line. Forget it, because the pitch may be the same
+                // on the new line (E# and F), and the note would then stay where it is.
+                note.setPreferredAccidentalSign(-1);
             }
             /*
         }
@@ -2078,6 +2083,71 @@ namespace TestAccidentalSigns
         seq->undo();
         require_e(note->getPitchID(), ==, C5, "everything is undone");
         require_e(note->getPreferredAccidentalSign(), ==, -1, "no sign is left");
+    }
+    
+    /** Give a sign to a whole scale, then move it line by line: no note may stay behind */
+    static void checkMoveScale(const int sign, const int direction)
+    {
+        OwnerPtr<GraphicalSequence> gseq( new GraphicalSequence(new Sequence(NULL, NULL, NULL, NULL, false)) );
+        TestSequenceProvider provider( gseq->getModel() );
+        AriaMaestosa::setCurrentSequenceProvider(&provider);
+        if (not ImageProvider::imagesLoaded())
+        {
+            if (wxImage::FindHandler(wxBITMAP_TYPE_PNG) == NULL) wxInitAllImageHandlers();
+            ImageProvider::loadImages();
+        }
+        
+        Sequence* seq = gseq->getModel();
+        Track* track = seq->addTrack();
+        track->setNotationType(SCORE, true);
+        
+        const int COUNT = 7;
+        const int scale[COUNT] = { C5, C5 - 2, C5 - 4, C5 - 5, C5 - 7, C5 - 9, C5 - 11 };
+        {
+            OwnerPtr<Sequence::Import> import( seq->startImport() );
+            for (int n=0; n<COUNT; n++) track->addNote_import(scale[n], n*100, n*100 + 50, 80, -1);
+        }
+        track->selectNote(ALL_NOTES, true, true);
+        
+        ScoreEditor* editor = gseq->getGraphicsFor(track)->getScoreEditor();
+        ScoreMidiConverter* converter = editor->getScoreMidiConverter();
+        const int c_level = converter->noteToLevel( track->getNote(0) );
+        
+        track->action( new Action::SetAccidentalSign(editor, sign) );
+        int pitch[COUNT];
+        for (int n=0; n<COUNT; n++)
+        {
+            pitch[n] = track->getNotePitchID(n);
+            require_e(converter->noteToLevel( track->getNote(n) ), ==, c_level - n, "a sign keeps notes on their line");
+        }
+        
+        const int STEPS = 8; // more than an octave, and as many as can be undone
+        for (int step=1; step<=STEPS; step++)
+        {
+            track->action( new Action::MoveNotes(editor, 0, direction, SELECTED_NOTES) );
+            for (int n=0; n<COUNT; n++)
+            {
+                require_e(converter->noteToLevel( track->getNote(n) ), ==, c_level - n + step*direction,
+                          "every note moves by one line");
+            }
+        }
+        
+        for (int step=0; step<STEPS; step++) seq->undo();
+        for (int n=0; n<COUNT; n++)
+        {
+            require_e(track->getNotePitchID(n), ==, pitch[n], "undo restores the pitch");
+            require_e(converter->noteToLevel( track->getNote(n) ), ==, c_level - n, "undo restores the sign");
+        }
+    }
+    
+    UNIT_TEST( TestMoveNotesWithSigns )
+    {
+        const int signs[] = { SHARP, FLAT, NATURAL };
+        for (int n=0; n<3; n++)
+        {
+            checkMoveScale(signs[n], -1);
+            checkMoveScale(signs[n], 1);
+        }
     }
 #endif
 }

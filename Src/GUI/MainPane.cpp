@@ -55,6 +55,7 @@
 #include <wx/timer.h>
 #include <wx/spinctrl.h> // for wxSpinEvent
 
+#include "UnitTest.h"
 #include "Utils.h"
 
 using namespace AriaMaestosa;
@@ -1315,6 +1316,28 @@ void MainPane::keyReleased(wxKeyEvent& evt)
 
 // -----------------------------------------------------------------------------------------------------------
 
+bool MainPane::isNavigationKey(const int keycode)
+{
+    switch (keycode)
+    {
+        case WXK_UP:
+        case WXK_DOWN:
+        case WXK_LEFT:
+        case WXK_RIGHT:
+        case WXK_NUMPAD_UP:
+        case WXK_NUMPAD_DOWN:
+        case WXK_NUMPAD_LEFT:
+        case WXK_NUMPAD_RIGHT:
+        case WXK_TAB:
+        case WXK_NUMPAD_TAB:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// -----------------------------------------------------------------------------------------------------------
+
 void MainPane::keyPressed(wxKeyEvent& evt)
 {
     evt.Skip();
@@ -1334,6 +1357,10 @@ void MainPane::keyPressed(wxKeyEvent& evt)
     
     MainFrame* mf = getMainFrame();
     if (mf->getSequenceAmount() == 0) return;
+    
+    // These keys edit notes. If they were skipped, GTK would also move the focus to the nearest control
+    // in that direction, e.g. from here to the zoom in the toolbar with the up arrow.
+    if (isNavigationKey(keyCode)) evt.Skip(false);
     
     GraphicalSequence* gseq = mf->getCurrentGraphicalSequence();
     Sequence* seq = gseq->getModel();
@@ -1699,3 +1726,19 @@ void MainPane::handleTooltipOnTabs(wxMouseEvent& event)
     }
 }
 
+// -----------------------------------------------------------------------------------------------------------
+
+namespace TestMainPane
+{
+    using namespace AriaMaestosa;
+    
+    /** Keys that must not reach the toolkit, or else the keyboard focus leaves the editors */
+    UNIT_TEST( TestNavigationKeys )
+    {
+        const int navigation[] = { WXK_UP, WXK_DOWN, WXK_LEFT, WXK_RIGHT, WXK_TAB, WXK_NUMPAD_UP };
+        for (int n=0; n<6; n++) require(MainPane::isNavigationKey(navigation[n]), "arrows and tab are kept");
+        
+        const int others[] = { 'A', '3', WXK_SPACE, WXK_F10, WXK_DELETE, WXK_ESCAPE };
+        for (int n=0; n<6; n++) require(not MainPane::isNavigationKey(others[n]), "other keys are passed on");
+    }
+}
