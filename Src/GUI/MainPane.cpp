@@ -91,6 +91,7 @@ namespace AriaMaestosa
     const int CLOSE_BUTTON_SPACE_FROM_RIGHT = 8;
 
     const int WHEEL_ZOOM_INCREMENT = 10;
+    const int WHEEL_VERTICAL_ZOOM_INCREMENT = 20;
     
     /** By how many pixels does a step horizontally with the mouse wheel move scrolling */
     const int WHEEL_X_SPEED = 25;
@@ -1462,7 +1463,7 @@ void MainPane::mouseWheelMoved(wxMouseEvent& event)
     {
         if (value != 0)
         {
-            const int increment = (value > 0 ? VERTICAL_ZOOM_INCREMENT : -VERTICAL_ZOOM_INCREMENT);
+            const int increment = (value > 0 ? WHEEL_VERTICAL_ZOOM_INCREMENT : -WHEEL_VERTICAL_ZOOM_INCREMENT);
             gseq->setVerticalZoom( gseq->getVerticalZoomInPercent() + increment );
             mf->updateTopBarAndScrollbarsForSequence(gseq);
             Display::render();

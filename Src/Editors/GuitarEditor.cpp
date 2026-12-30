@@ -38,9 +38,9 @@
 namespace AriaMaestosa
 {
     /** space above the first string and below the last one; must leave room for half a string step */
-    static int getStringMargin(const int y_step)
+    static int getStringMargin(const float y_step)
     {
-        return std::max(17, y_step/2 + 2);
+        return std::max(17, (int)(y_step/2) + 2);
     }
 
     class GuitarNoteNamesSingleton : public AriaRenderArray, public Singleton<GuitarNoteNamesSingleton>
@@ -111,6 +111,9 @@ void GuitarEditor::render(RelativeXCoord mousex_current, int mousey_current,
 
     drawVerticalMeasureLines(stringToY(0), stringToY(string_amount - 1));
 
+    // added notes are shown as rectangles centered on the string
+    const int half_step = (int)(m_y_step/2);
+
     // ------------------------------- draw strings -------------------------------
     AriaRender::color(0,0,0);
 
@@ -131,7 +134,7 @@ void GuitarEditor::render(RelativeXCoord mousex_current, int mousey_current,
 
     // ---------------------- draw notes ----------------------------
     const int noteAmount = m_track->getNoteAmount();
-    const int half_bar = m_y_step/5; // half the height of the bar that shows the length of a note
+    const int half_bar = (int)(m_y_step/5); // half the height of the bar that shows the length of a note
     
     const bool mouseValid = (mousex_current.isValid() and mousex_initial.isValid());
     
@@ -285,9 +288,9 @@ void GuitarEditor::render(RelativeXCoord mousex_current, int mousey_current,
                 and preview_x2 > preview_x1)
             {
                 AriaRender::rect(preview_x1+Editor::getEditorXStart(),
-                                 stringToY(string) - m_y_step/2,
+                                 stringToY(string) - half_step,
                                  preview_x2+Editor::getEditorXStart(),
-                                 stringToY(string + 1) - m_y_step/2);
+                                 stringToY(string + 1) - half_step);
             }
 
         } // end if selection or addition
@@ -316,9 +319,9 @@ void GuitarEditor::render(RelativeXCoord mousex_current, int mousey_current,
             const int string = m_track->getNoteString(m_last_clicked_note);
 
             AriaRender::rect(x1 + x_steps_to_move + Editor::getEditorXStart(),
-                             stringToY(string + y_steps_to_move) - m_y_step/2,
+                             stringToY(string + y_steps_to_move) - half_step,
                              x2 - 1 + x_steps_to_move+Editor::getEditorXStart(),
-                             stringToY(string + y_steps_to_move + 1) - m_y_step/2);
+                             stringToY(string + y_steps_to_move + 1) - half_step);
         }
         else
         {
@@ -335,9 +338,9 @@ void GuitarEditor::render(RelativeXCoord mousex_current, int mousey_current,
                 const int string = m_track->getNoteString(n);
 
                 AriaRender::rect(x1+x_steps_to_move+Editor::getEditorXStart(),
-                                 stringToY(string + y_steps_to_move) - m_y_step/2,
+                                 stringToY(string + y_steps_to_move) - half_step,
                                  x2-1+x_steps_to_move+Editor::getEditorXStart(),
-                                 stringToY(string + y_steps_to_move + 1) - m_y_step/2);
+                                 stringToY(string + y_steps_to_move + 1) - half_step);
             } // next
 
         } // end if m_last_clicked_note!=-1
@@ -404,7 +407,7 @@ void GuitarEditor::render(RelativeXCoord mousex_current, int mousey_current,
 int GuitarEditor::getMaxYScrollInPixels()
 {
     const int string_amount = m_track->getGuitarTuning()->tuning.size();
-    return std::max(0, (string_amount - 1)*m_y_step + 2*getStringMargin(m_y_step) - m_height);
+    return std::max(0, rowToPixels(string_amount - 1, m_y_step) + 2*getStringMargin(m_y_step) - m_height);
 }
 
 // ----------------------------------------------------------------------------------------------------------
@@ -420,14 +423,14 @@ int GuitarEditor::getYScrollInPixels()
 
 int GuitarEditor::stringToY(const int string)
 {
-    return getEditorYStart() + getStringMargin(m_y_step) + string*m_y_step - getYScrollInPixels();
+    return getEditorYStart() + getStringMargin(m_y_step) + rowToPixels(string, m_y_step) - getYScrollInPixels();
 }
 
 // ----------------------------------------------------------------------------------------------------------
 
 int GuitarEditor::getStringAtY(const int y)
 {
-    return (int)round( (float)(y - stringToY(0)) / (float)m_y_step );
+    return (int)round( (y - stringToY(0)) / m_y_step );
 }
 
 // ----------------------------------------------------------------------------------------------------------
@@ -501,6 +504,7 @@ void GuitarEditor::moveNote(Note& note, const int relativeX, const int relativeY
 
 NoteSearchResult GuitarEditor::noteAt(RelativeXCoord x, const int y, int& noteID)
 {
+    const int row_height = (int)round(m_y_step);
     const int x_edit = x.getRelativeTo(EDITOR);
 
     const int noteAmount = m_track->getNoteAmount();
@@ -515,8 +519,8 @@ NoteSearchResult GuitarEditor::noteAt(RelativeXCoord x, const int y, int& noteID
 
         if (x_edit > x1 and
             x_edit < x2 and
-            y < stringToY(string) + (m_y_step + 1)/2 - 1 and
-            y > stringToY(string) - m_y_step/2)
+            y < stringToY(string) + (row_height + 1)/2 - 1 and
+            y > stringToY(string) - row_height/2)
         {
 
             noteID = n;

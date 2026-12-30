@@ -766,24 +766,44 @@ namespace TestVerticalZoom
     UNIT_TEST( TestScoreNoteHitArea )
     {
         // not zoomed: note heads are higher than levels
-        require(    ScoreEditor::isOnNote(-4, 5, 4, 5), "top of the note head");
-        require(not ScoreEditor::isOnNote(-5, 5, 4, 5), "above the note head");
-        require(    ScoreEditor::isOnNote( 5, 5, 4, 5), "bottom of the note head");
-        require(not ScoreEditor::isOnNote( 6, 5, 4, 5), "below the note head");
+        require(    ScoreEditor::isOnNote( 98, 100, 105, 102, 4, 5), "top of the note head");
+        require(not ScoreEditor::isOnNote( 97, 100, 105, 102, 4, 5), "above the note head");
+        require(    ScoreEditor::isOnNote(107, 100, 105, 102, 4, 5), "bottom of the note head");
+        require(not ScoreEditor::isOnNote(108, 100, 105, 102, 4, 5), "below the note head");
         
         // zoomed: the whole level, and nothing of the next ones
-        require(    ScoreEditor::isOnNote(-10, 20, 4, 5), "top of the level");
-        require(not ScoreEditor::isOnNote(-11, 20, 4, 5), "previous level");
-        require(    ScoreEditor::isOnNote(  9, 20, 4, 5), "bottom of the level");
-        require(not ScoreEditor::isOnNote( 10, 20, 4, 5), "next level");
+        require(    ScoreEditor::isOnNote(100, 100, 120, 110, 4, 5), "top of the level");
+        require(not ScoreEditor::isOnNote( 99, 100, 120, 110, 4, 5), "previous level");
+        require(    ScoreEditor::isOnNote(119, 100, 120, 110, 4, 5), "bottom of the level");
+        require(not ScoreEditor::isOnNote(120, 100, 120, 110, 4, 5), "next level");
     }
     
-    UNIT_TEST( TestZoomedStep )
+    /** Rows are drawn with rowToPixels and clicked with pixelsToRow, they must agree at every possible zoom */
+    UNIT_TEST( TestRowsAreSnappedToPixels )
     {
-        require_e(Editor::zoomYStep(5, 100),  ==, 5,  "no zoom");
-        require_e(Editor::zoomYStep(5, 120),  ==, 6,  "each step of the zoom control changes the smallest step");
-        require_e(Editor::zoomYStep(5, 500),  ==, 25, "largest zoom");
-        require_e(Editor::zoomYStep(10, 250), ==, 25, "other base step");
+        const int base_steps[] = { 5, 10 };
+        for (int b=0; b<2; b++)
+        {
+            const int base = base_steps[b];
+            for (int zoom=GraphicalSequence::MIN_VERTICAL_ZOOM; zoom<=GraphicalSequence::MAX_VERTICAL_ZOOM; zoom++)
+            {
+                const float step = Editor::zoomYStep(base, zoom);
+                for (int row=0; row<132; row++)
+                {
+                    const int from = Editor::rowToPixels(row, step);
+                    const int to   = Editor::rowToPixels(row + 1, step);
+                    require(fabsf(from - row*step) <= 0.51f, "rounding errors don't add up");
+                    require(to - from >= floorf(step) and to - from <= ceilf(step), "heights differ by at most 1");
+                    require_e(Editor::pixelsToRow(from, step),   ==, row, "first pixel of the row");
+                    require_e(Editor::pixelsToRow(to - 1, step), ==, row, "last pixel of the row");
+                }
+            }
+        }
+        
+        // unlike with whole steps, 1% makes a difference
+        require_e(Editor::rowToPixels(73, Editor::zoomYStep(5, 100)), ==, 365, "score height at 100%");
+        require_e(Editor::rowToPixels(73, Editor::zoomYStep(5, 101)), ==, 369, "score height at 101%");
+        require_e(Editor::pixelsToRow(-1, 5.0f), ==, -1, "above the first row");
     }
     
 #ifdef RENDERER_WXWIDGETS
@@ -870,7 +890,7 @@ namespace TestVerticalZoom
             editor->setScrollbarPosition(0.4f);
             const float before = (editor->getYScrollInPixels() + EDITOR_H/2.0f) / editor->getYStep();
             
-            for (int zoom=120; zoom<=500; zoom+=20)
+            for (int zoom=101; zoom<=500; zoom++)
             {
                 f.m_gseq->setVerticalZoom(zoom);
                 const float after = (editor->getYScrollInPixels() + EDITOR_H/2.0f) / editor->getYStep();
@@ -909,6 +929,34 @@ namespace TestVerticalZoom
         require_e(f.m_track->getNotePitchID(3), ==, pitch, "top of the level");
         require_e(f.m_track->getNotePitchID(4), ==, pitch, "bottom of the level");
         require_e(f.m_track->getNotePitchID(5), !=, pitch, "next level");
+    }
+    
+    /** Same, when rows are not a whole number of pixels high: what is clicked is what is drawn */
+    UNIT_TEST( TestAddNoteAtFractionalZoom )
+    {
+        Fixture f;
+        f.m_gseq->setVerticalZoom(137);
+        KeyboardEditor* keyboard = f.keyboard();
+        ScoreEditor* score = f.score();
+        
+        int count = 0;
+        const int first = keyboard->getYScrollInPixels()/keyboard->getYStep() + 1;
+        for (int row=first; row<first+10; row++)
+        {
+            // levelToY is one pixel below the edge of the row
+            keyboard->addNote(count*100, count*100 + 50, keyboard->levelToY(row) - 1);
+            require_e(f.m_track->getNotePitchID(count++), ==, row, "top of keyboard row");
+            keyboard->addNote(count*100, count*100 + 50, keyboard->levelToY(row + 1) - 2);
+            require_e(f.m_track->getNotePitchID(count++), ==, row, "bottom of keyboard row");
+        }
+        
+        const int c_level = score->getScoreMidiConverter()->getScoreCenterCLevel();
+        for (int level=c_level-8; level<c_level+8; level++)
+        {
+            score->addNote(count*100, count*100 + 50, score->levelToCenterY(level));
+            require_e(f.m_track->getNotePitchID(count++), ==, score->getScoreMidiConverter()->levelToNote(level),
+                      "center of score level");
+        }
     }
     
     UNIT_TEST( TestTablatureStrings )

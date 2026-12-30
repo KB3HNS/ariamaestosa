@@ -2731,6 +2731,23 @@ namespace TestMainFrameToolbar
 #endif
     }
 
+#ifndef __WXMAC__ // uses a plain text field there
+    /** The buttons move by several percents, but any number may be typed in */
+    UNIT_TEST( TestVerticalZoomSpinnerAcceptsAnyNumber )
+    {
+        wxFrame* frame = new wxFrame(NULL, wxID_ANY, wxT("toolbar test"));
+        SPINNER_CLASS* spinner = new SPINNER_CLASS(frame, wxID_ANY, wxT("100"), wxDefaultPosition, getSpinCtrlSize(55));
+        spinner->SetRange(GraphicalSequence::MIN_VERTICAL_ZOOM, GraphicalSequence::MAX_VERTICAL_ZOOM);
+#if wxCHECK_VERSION(3,2,0)
+        spinner->SetIncrement(VERTICAL_ZOOM_INCREMENT);
+#endif
+        spinner->SetValue(wxString(wxT("137")));
+        const int value = spinner->GetValue();
+        frame->Destroy();
+        require_e(value, ==, 137, "number that is not a multiple of the increment");
+    }
+#endif
+
 #ifdef NO_WX_TOOLBAR
     UNIT_TEST( TestMinFrameWidthFitsToolbar )
     {

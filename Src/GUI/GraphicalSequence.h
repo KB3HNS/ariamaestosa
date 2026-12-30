@@ -27,9 +27,8 @@ namespace AriaMaestosa
 {
     class MainPane;
 
-    /** Step of the vertical zoom control, in percent. Levels are 5 pixels high in the score editor, so a smaller
-      * step would not always make a difference. */
-    const int VERTICAL_ZOOM_INCREMENT = 20;
+    /** Step of the buttons of the vertical zoom control, in percent (any whole number can be typed in) */
+    const int VERTICAL_ZOOM_INCREMENT = 5;
     
     class GraphicalSequence : public ITrackSetListener
     {

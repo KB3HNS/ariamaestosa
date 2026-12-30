@@ -877,7 +877,14 @@ void Editor::rightClick(RelativeXCoord x, int y)
 
 int Editor::getLevelAtY(const int y)
 {
-    return (y - getEditorYStart() + getYScrollInPixels()) / m_y_step;
+    return pixelsToRow(y - getEditorYStart() + getYScrollInPixels(), m_y_step);
+}
+
+// ------------------------------------------------------------------------------------------------------------
+
+int Editor::rowToY(const int level)
+{
+    return getEditorYStart() + rowToPixels(level, m_y_step) - getYScrollInPixels();
 }
     
 // ------------------------------------------------------------------------------------------------------------
@@ -924,9 +931,28 @@ void Editor::setZoomableYStep(const int ystep)
 
 // ------------------------------------------------------------------------------------------------------------
 
-int Editor::zoomYStep(const int base_step, const int zoom_percent)
+float Editor::zoomYStep(const int base_step, const int zoom_percent)
 {
-    return std::max(1, (int)round( base_step*zoom_percent/100.0f ));
+    return base_step*zoom_percent/100.0f;
+}
+
+// ------------------------------------------------------------------------------------------------------------
+
+int Editor::rowToPixels(const int row, const float y_step)
+{
+    return (int)floor(row*y_step + 0.5f);
+}
+
+// ------------------------------------------------------------------------------------------------------------
+
+int Editor::pixelsToRow(const int pixels, const float y_step)
+{
+    int row = (int)floor(pixels/y_step);
+    
+    // the edges of rows are rounded, so this may be the row next to the right one
+    while (rowToPixels(row, y_step) > pixels)      row--;
+    while (rowToPixels(row + 1, y_step) <= pixels) row++;
+    return row;
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -935,11 +961,12 @@ void Editor::applyVerticalZoom()
 {
     if (m_base_y_step == 0) return; // this editor doesn't zoom
     
-    const int new_y_step = zoomYStep(m_base_y_step, m_gsequence->getVerticalZoomInPercent());
+    const float new_y_step = zoomYStep(m_base_y_step, m_gsequence->getVerticalZoomInPercent());
     if (new_y_step == m_y_step) return;
     
-    // the step at the center of the editor must remain there
-    const float center = (getYScrollInPixels() + m_height/2.0f) / m_y_step;
+    // The step at the center of the editor must remain there. Don't use getYScrollInPixels, because it is
+    // rounded, and the view would slowly move away when zooming by many small amounts.
+    const float center = (m_sb_position*getMaxYScrollInPixels() + m_height/2.0f) / m_y_step;
     
     m_y_step = new_y_step;
     

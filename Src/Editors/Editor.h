@@ -116,8 +116,9 @@ namespace AriaMaestosa
         
         bool m_selecting;
         
-        /** height in pixels of each "level" or "step", with the vertical zoom applied */
-        int  m_y_step;
+        /** height in pixels of each "level" or "step", with the vertical zoom applied. This is not always a whole
+          * number, so don't multiply by it to find where a step is : see rowToY and getLevelAtY */
+        float m_y_step;
         
         /** height in pixels of each step when the vertical zoom is 100%, or 0 if this editor doesn't zoom */
         int  m_base_y_step;
@@ -146,6 +147,9 @@ namespace AriaMaestosa
           * @return the vertical level coord from a y coord
           */
         int getLevelAtY(const int y);
+        
+        /** @return the y coordinate, in the window, of the top of a level. It is the inverse of getLevelAtY. */
+        int rowToY(const int level);
         
         void makeMoveNoteEvent(const int relativeX, const int relativeY, const int m_last_clicked_note,
                                Action::Duplicate* duplicateParent=NULL);
@@ -199,9 +203,18 @@ namespace AriaMaestosa
         void applyVerticalZoom();
         
         /** @return the height of a step of 'base_step' pixels, at the given vertical zoom */
-        static int zoomYStep(const int base_step, const int zoom_percent);
+        static float zoomYStep(const int base_step, const int zoom_percent);
         
-        int   getYStep() const               { return m_y_step; }
+        /**
+          * @brief  Where a row starts, in pixels from the first one. Every row edge is rounded to a whole pixel,
+          *         to be sharp; so the height of rows may differ by one pixel, but rounding errors don't add up.
+          */
+        static int rowToPixels(const int row, const float y_step);
+        
+        /** @return the row that contains the given pixel, this is the exact inverse of rowToPixels */
+        static int pixelsToRow(const int pixels, const float y_step);
+        
+        float getYStep() const               { return m_y_step; }
         float getScrollbarPosition() const   { return m_sb_position; }
         void  setScrollbarPosition(float sb) { m_sb_position = sb; }
         

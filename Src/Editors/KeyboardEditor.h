@@ -50,17 +50,17 @@ namespace AriaMaestosa
 
         int levelToLocalY(const int level)
         {
-            return level*m_y_step+1;
+            return rowToPixels(level, m_y_step) + 1;
         }
         
         int levelToY(const int level)
         {
-            return level*m_y_step+1 + getEditorYStart() - getYScrollInPixels();
+            return rowToY(level) + 1;
         }
         
         int levelsInView() const
         {
-            return (getYEnd() - getEditorYStart()) / m_y_step;
+            return (int)( (getYEnd() - getEditorYStart()) / m_y_step );
         }
         
         /** implemented from base class Editor's required interface */
@@ -114,9 +114,6 @@ namespace AriaMaestosa
         AriaColor m_gray_color;
         bool m_resizing_mode;
         
-        /** @return the height of an octave in pixels, with the vertical zoom applied */
-        int getOctaveHeight() const;
-        
         /** @return where to draw the name of a note, so that it is centered in a row that ends at 'bottom' */
         int getNameY(const int bottom) const;
     
@@ -124,7 +121,7 @@ namespace AriaMaestosa
         void applyColor(AriaColor color);
         void applyInvertedColor(AriaColor color);
         float changeComponent(float component, float factor);
-        void drawNoteTrack(int x, int y, bool focus);
+        void drawNoteTrack(int x, int octave, bool focus);
         void drawMovedNote(int noteId, int x_step_move, int y_step_move, 
                                 const AriaColor& ariaColor, bool showNoteNames);
         void drawResizedNote(int noteId, int x_step_resize, 

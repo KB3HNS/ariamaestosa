@@ -185,7 +185,7 @@ namespace AriaMaestosa
         int m_clicked_note;
         
         /** helper method for rendering */
-        void renderScore(ScoreAnalyser* analyser, const int silences_y, 
+        void renderScore(ScoreAnalyser* analyser, const int silences_level, 
                         bool renderSilences, const AriaColor& baseColor);
         
         /** helper method for rendering */
@@ -271,13 +271,18 @@ namespace AriaMaestosa
         /** @return the y coordinate, in the window, of the center of a level (where its line, if any, is) */
         int levelToCenterY(const int level);
         
+        /** @return the y coordinate, in the window, of the end of a stem or beam, that may be between two levels */
+        int stemLevelToY(const float level);
+        
         /**
           * @brief  Check if a click is on a note, vertically
-          * @param  y               coordinate of the click, relative to the center of the level of the note
-          * @param  y_step          height of a level
+          * @param  y               coordinate of the click
+          * @param  top, bottom     where the level of the note, and the next one, start
+          * @param  center          center of the level of the note
           * @param  above, below    how far from the center the note can be clicked even if levels are smaller
           */
-        static bool isOnNote(const int y, const int y_step, const int above, const int below);
+        static bool isOnNote(const int y, const int top, const int bottom, const int center,
+                             const int above, const int below);
         
         /** user clicked on a sign in the track's header (called from 'SetAccidentalSign' Action) */
         void setNoteSign(const int sign, const int noteID);
