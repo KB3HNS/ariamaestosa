@@ -1,5 +1,6 @@
 - Add vertical zoom for the keyboard, score and tablature editors
 - Fix arrow keys on windows when using the OpenGL renderer
+- Remember the "Follow Playback" menu setting between sessions
 
 1.4.13
 - Fix encoding issue when exporting to midi on windows

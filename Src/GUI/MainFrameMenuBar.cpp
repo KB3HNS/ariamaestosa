@@ -1154,9 +1154,21 @@ void MainFrame::menuEvent_preferences(wxCommandEvent& evt)
 
 // -----------------------------------------------------------------------------------------------------------
 
+/** Applies the setting to a sequence, and saves it as the default for the next sequences and sessions */
+static void setFollowPlayback(Sequence* sequence, bool enabled)
+{
+    sequence->enableFollowPlayback(enabled);
+    
+    PreferencesData* prefs = PreferencesData::getInstance();
+    prefs->setValue(SETTING_ID_FOLLOW_PLAYBACK, to_wxString(enabled));
+    prefs->save();
+}
+
+// -----------------------------------------------------------------------------------------------------------
+
 void MainFrame::menuEvent_followPlayback(wxCommandEvent& evt)
 {
-    getCurrentSequence()->enableFollowPlayback( m_follow_playback_menu_item->IsChecked() );
+    setFollowPlayback( getCurrentSequence(), m_follow_playback_menu_item->IsChecked() );
 }
 
 // -----------------------------------------------------------------------------------------------------------
@@ -1652,7 +1664,62 @@ wxMenuItem* MainFrame::lookForRecentFileListMenuItem(int menuItemId)
 #if _MORE_DEBUG_CHECKS
 #include "UnitTest.h"
 #include <wx/accel.h>
+#include <wx/fileconf.h>
 #include <wx/modalhook.h>
+#include <wx/wfstream.h>
+
+extern wxString prefsFile; // in PreferencesData.cpp
+
+namespace TestFollowPlayback
+{
+    using namespace AriaMaestosa;
+    
+    /** Makes the preferences save to a temporary file, and restores everything when destroyed */
+    class TemporaryPreferences
+    {
+        wxString m_real_file;
+        wxString m_real_value;
+    public:
+        TemporaryPreferences()
+        {
+            m_real_file  = prefsFile;
+            m_real_value = PreferencesData::getInstance()->getValue(SETTING_ID_FOLLOW_PLAYBACK);
+            prefsFile    = wxFileName::CreateTempFileName(wxT("aria"));
+        }
+        ~TemporaryPreferences()
+        {
+            PreferencesData::getInstance()->setValue(SETTING_ID_FOLLOW_PLAYBACK, m_real_value);
+            wxRemoveFile(prefsFile);
+            prefsFile = m_real_file;
+        }
+        
+        /** @return the value that the next session would read from the file */
+        wxString readSavedValue() const
+        {
+            wxFileInputStream stream(prefsFile);
+            wxFileConfig saved(stream);
+            return saved.Read( fromCString(SETTING_ID_FOLLOW_PLAYBACK), wxT("missing") );
+        }
+    };
+    
+    UNIT_TEST( TestFollowPlaybackIsSaved )
+    {
+        TemporaryPreferences prefs;
+        require(not prefsFile.IsEmpty(), "a temporary preferences file is created");
+        
+        const bool values[] = { true, false };
+        for (bool enabled : values)
+        {
+            OwnerPtr<Sequence> current( new Sequence(NULL, NULL, NULL, NULL, false) );
+            setFollowPlayback(current.raw_ptr, enabled);
+            require_e((bool)current->isFollowPlaybackEnabled(), ==, enabled, "current sequence is changed");
+            require(prefs.readSavedValue() == to_wxString(enabled), "the setting is written to the preferences file");
+            
+            OwnerPtr<Sequence> next( new Sequence(NULL, NULL, NULL, NULL, false) );
+            require_e((bool)next->isFollowPlaybackEnabled(), ==, enabled, "next sequence uses the saved setting");
+        }
+    }
+}
 
 namespace TestSaveMissingFile
 {
