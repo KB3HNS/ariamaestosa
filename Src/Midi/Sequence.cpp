@@ -44,6 +44,10 @@ const int CURRENT_FILE_VERSION = 4;
 #include <wx/utils.h>
 #include <wx/msgdlg.h>
 #include "irrXML/irrXML.h"
+#include "GUI/GraphicalSequence.h"
+#include "UnitTest.h"
+#include <wx/filename.h>
+#include <wx/wfstream.h>
 
 using namespace AriaMaestosa;
 
@@ -876,7 +880,7 @@ bool Sequence::readFromFile(irr::io::IrrXMLReader* xml, GraphicalSequence* gseq)
         }
     }
     
-    tracks.clearAndDeleteAll();
+    clear(); // the sequence is not empty when reloading a file
     
     {
         ScopedMeasureITransaction tr(m_measure_data->startImportTransaction());
@@ -1213,4 +1217,42 @@ bool Sequence::invariant()
         tracks[n].invariant();
     }
     return true;
+}
+
+// ----------------------------------------------------------------------------------------------------------
+
+namespace TestSequenceReload
+{
+    using namespace AriaMaestosa;
+    
+    /** Without tracks, because saving them requires the main window */
+    UNIT_TEST( TestReloadAriaFile )
+    {
+        const wxString path = wxFileName::CreateTempFileName(wxT("aria_reload"));
+        {
+            OwnerPtr<GraphicalSequence> saved( new GraphicalSequence(new Sequence(NULL, NULL, NULL, NULL, false)) );
+            Sequence* seq = saved->getModel();
+            {
+                OwnerPtr<Sequence::Import> import( seq->startImport() );
+                import->addTempoEvent( new ControllerEvent(PSEUDO_CONTROLLER_TEMPO, 0,   50) );
+                import->addTempoEvent( new ControllerEvent(PSEUDO_CONTROLLER_TEMPO, 960, 60) );
+                seq->addTextEvent_import(480, wxT("la"), PSEUDO_CONTROLLER_LYRICS);
+            }
+            wxFileOutputStream out(path);
+            saved->saveToFile(out);
+        }
+        
+        OwnerPtr<GraphicalSequence> loaded( new GraphicalSequence(new Sequence(NULL, NULL, NULL, NULL, false)) );
+        for (int n=0; n<2; n++)
+        {
+            irr::io::IrrXMLReader* xml = irr::io::createIrrXMLReader( path.mb_str() );
+            const bool success = loaded->readFromFile(xml);
+            delete xml;
+            if (n == 1) wxRemoveFile(path);
+            
+            require(success, "file can be read");
+            require_e(loaded->getModel()->getTempoEventAmount(), ==, 2, "tempo events are not duplicated");
+            require_e(loaded->getModel()->getTextEventAmount(),  ==, 1, "text events are not duplicated");
+        }
+    }
 }

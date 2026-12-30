@@ -402,7 +402,13 @@ namespace AriaMaestosa
         MeasureData* getMeasureData() { return m_measure_data; }
         const MeasureData* getMeasureData() const { return m_measure_data.raw_ptr; }
 
-        void clear() { tracks.clearAndDeleteAll(); }
+        /** @brief remove all tracks, and the tempo and text events, which are not stored in tracks */
+        void clear()
+        {
+            tracks.clearAndDeleteAll();
+            m_tempo_events.clearAndDeleteAll();
+            m_text_events.clearAndDeleteAll();
+        }
         
         int  getNoteShiftWhenNoScrolling() const  { return m_notes_shift_when_no_scrolling; }
         void setNoteShiftWhenNoScrolling(int val) { m_notes_shift_when_no_scrolling = val;  }

@@ -2299,6 +2299,8 @@ void MainFrame::reloadFile()
             }
         }
         
+        ASSERT(seq->invariant());
+        
         seq->clearUndoStack();
         updateVerticalScrollbar();
         Display::render();
